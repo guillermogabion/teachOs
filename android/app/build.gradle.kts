@@ -8,7 +8,7 @@ plugins {
 android {
     namespace = "com.example.teacheros"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -28,6 +28,9 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        ndk {
+            abiFilters += "arm64-v8a"  // or whichever your test device/emulator uses
+        }
     }
 
     buildTypes {
@@ -41,4 +44,13 @@ android {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // Official OpenCV Android SDK, published directly to Maven Central
+    // since OpenCV 4.9.0 -- no local module import needed. Check
+    // https://central.sonatype.com/artifact/org.opencv/opencv for whatever
+    // is newest when you build this.
+    implementation("org.opencv:opencv:4.11.0")
+    implementation("org.tensorflow:tensorflow-lite:2.14.0")
 }

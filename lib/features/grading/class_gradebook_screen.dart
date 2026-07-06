@@ -220,7 +220,7 @@ class _ClassGradebookScreenState extends State<ClassGradebookScreen> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'This class\'s curriculum framework has no categories configured yet. Add components like Written Works or Performance Tasks first.',
+              'This class\'s grading framework has no categories configured yet. Add components like Written Works or Performance Tasks first.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 13,
@@ -232,7 +232,7 @@ class _ClassGradebookScreenState extends State<ClassGradebookScreen> {
             FilledButton.icon(
               onPressed: () => _navigateToWeights(context),
               icon: const Icon(Icons.tune_rounded, size: 18),
-              label: const Text('Configure Curriculum'),
+              label: const Text('Configure Grade Framework'),
               style: FilledButton.styleFrom(backgroundColor: _Brand.tealDark),
             ),
           ],

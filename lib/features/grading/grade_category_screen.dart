@@ -175,7 +175,7 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
   Future<void> _showCreateTaskModal() async {
     if (_periods.isEmpty) {
       _showSnackBar(
-        'Set up at least one academic period in Curriculum Settings before adding grade items.',
+        'Set up at least one academic period in Grading Settings before adding grade items.',
         isError: true,
       );
       return;
@@ -666,75 +666,77 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
 
     return Container(
       color: Colors.white,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // LEFT PANEL: Sticky Names
-          Container(
-            decoration: BoxDecoration(
-              border: Border(
-                right: BorderSide(color: Colors.grey.shade200, width: 1.5),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.vertical,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // LEFT PANEL: Sticky Names
+            Container(
+              decoration: BoxDecoration(
+                border: Border(
+                  right: BorderSide(color: Colors.grey.shade200, width: 1.5),
+                ),
               ),
-            ),
-            child: DataTable(
-              dataRowMinHeight: rowHeight,
-              dataRowMaxHeight: rowHeight,
-              headingRowHeight: headerHeight,
-              headingRowColor: WidgetStateProperty.all(Colors.grey.shade50),
-              horizontalMargin: 16,
-              columnSpacing: 0,
-              columns: const [
-                DataColumn(
-                  label: Text(
-                    'Student Name',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: _Brand.charcoal,
-                      fontSize: 12,
-                      letterSpacing: 0.3,
+              child: DataTable(
+                dataRowMinHeight: rowHeight,
+                dataRowMaxHeight: rowHeight,
+                headingRowHeight: headerHeight,
+                headingRowColor: WidgetStateProperty.all(Colors.grey.shade50),
+                horizontalMargin: 16,
+                columnSpacing: 0,
+                columns: const [
+                  DataColumn(
+                    label: Text(
+                      'Student Name',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: _Brand.charcoal,
+                        fontSize: 12,
+                        letterSpacing: 0.3,
+                      ),
                     ),
                   ),
-                ),
-              ],
-              rows: sortedStudentIds.map((sId) {
-                return DataRow(
-                  cells: [
-                    DataCell(
-                      SizedBox(
-                        width: 140,
-                        child: Text(
-                          _students[sId] ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w500,
-                            fontSize: 13,
-                            color: _Brand.charcoal,
+                ],
+                rows: sortedStudentIds.map((sId) {
+                  return DataRow(
+                    cells: [
+                      DataCell(
+                        SizedBox(
+                          width: 140,
+                          child: Text(
+                            _students[sId] ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w500,
+                              fontSize: 13,
+                              color: _Brand.charcoal,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
-                );
-              }).toList(),
+                    ],
+                  );
+                }).toList(),
+              ),
             ),
-          ),
 
-          // RIGHT PANEL: Scrollable Tasks & Scores
-          Expanded(
-            child: filteredItemIds.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: Text(
-                        _periods.isEmpty
-                            ? 'No academic periods are set up yet for this curriculum. Add one in Curriculum Settings, then tap "New $_displayName" to start grading.'
-                            : 'No $_displayName recorded for this term.',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: _Brand.mutedText,
-                          fontSize: 13,
-                        ),
+            // RIGHT PANEL: Scrollable Tasks & Scores
+            filteredItemIds.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 40,
+                    ),
+                    child: Text(
+                      _periods.isEmpty
+                          ? 'No academic periods are set up yet for this curriculum. Add one in Curriculum Settings, then tap "New $_displayName" to start grading.'
+                          : 'No $_displayName recorded for this term.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: _Brand.mutedText,
+                        fontSize: 13,
                       ),
                     ),
                   )
@@ -957,8 +959,8 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
                       }).toList(),
                     ),
                   ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

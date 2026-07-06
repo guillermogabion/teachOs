@@ -31,7 +31,8 @@ class DatabaseService {
       return await sqflite_ffi.databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 13, // v11: topic-based QB  v12: choices column
+          version:
+              14, // v11: topic-based QB  v12: choices column  v14: OMR answer keys / scan results
           onCreate: _createDB,
           onConfigure: _onConfigure,
           onUpgrade: _onUpgrade,
@@ -42,7 +43,8 @@ class DatabaseService {
     final password = await EncryptionService.getDatabasePassword();
     return await openDatabase(
       path,
-      version: 13, // v11: topic-based QB  v12: choices column
+      version:
+          14, // v11: topic-based QB  v12: choices column  v14: OMR answer keys / scan results
       password: password,
       onCreate: _createDB,
       onConfigure: _onConfigure,
@@ -324,6 +326,102 @@ class DatabaseService {
         WHERE type = 'True/False' AND (choices IS NULL OR choices = '')
       ''');
     }
+
+    // MIGRATION 13 -> 14: OMR camera-scanned answer sheets, competency-tagged
+    // item analysis, and per-student scan results.
+    if (oldVersion < 14) {
+      await _createOmrTables(db);
+    }
+  }
+
+  Future<void> _createOmrTables(Database db) async {
+    // One answer_key_sheets row = one printed bubble-sheet template/answer
+    // key a teacher builds once and reuses across a class. Deliberately not
+    // tied to `assessments` (assessment-bound) or `question_bank_v2`
+    // (topic-bound) -- an OMR sheet may cover neither, e.g. a quick quiz
+    // scored on the fly, so it gets its own top-level identity and can
+    // optionally reference either.
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS answer_key_sheets (
+        id                    TEXT PRIMARY KEY,
+        title                 TEXT NOT NULL,
+        section_id            TEXT,
+        subject_id            TEXT,
+        num_questions         INTEGER NOT NULL,
+        choices_per_question  INTEGER NOT NULL DEFAULT 4,
+        choice_labels         TEXT NOT NULL DEFAULT '["A","B","C","D"]',
+        created_at            TEXT NOT NULL,
+        is_archived           INTEGER NOT NULL DEFAULT 0,
+        FOREIGN KEY (section_id) REFERENCES sections (id) ON DELETE SET NULL,
+        FOREIGN KEY (subject_id) REFERENCES subjects (id) ON DELETE SET NULL
+      )
+    ''');
+
+    // A competency is just a named grouping of question numbers within one
+    // sheet ("Addition of Fractions" = Q1-5). Kept per-sheet rather than
+    // global so the same competency name can mean different question
+    // ranges on different quizzes without cross-contamination.
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS competencies (
+        id          TEXT PRIMARY KEY,
+        sheet_id    TEXT NOT NULL,
+        name        TEXT NOT NULL,
+        order_index INTEGER NOT NULL,
+        FOREIGN KEY (sheet_id) REFERENCES answer_key_sheets (id) ON DELETE CASCADE
+      )
+    ''');
+
+    // One row per question in the key. competency_id is nullable -- a
+    // teacher can tag competencies incrementally and leave the rest
+    // untagged without breaking scoring.
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS answer_key_items (
+        sheet_id         TEXT NOT NULL,
+        question_number  INTEGER NOT NULL,
+        correct_answer   TEXT NOT NULL,
+        competency_id    TEXT,
+        PRIMARY KEY (sheet_id, question_number),
+        FOREIGN KEY (sheet_id) REFERENCES answer_key_sheets (id) ON DELETE CASCADE,
+        FOREIGN KEY (competency_id) REFERENCES competencies (id) ON DELETE SET NULL
+      )
+    ''');
+
+    // One row per camera scan of one student's sheet. The captured photo
+    // itself is never stored here or on disk past the scan -- only the
+    // derived score and per-question detections, by design (see
+    // BubbleScannerService.scanAndDelete).
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS scan_results (
+        id           TEXT PRIMARY KEY,
+        sheet_id     TEXT NOT NULL,
+        student_id   TEXT,
+        scanned_at   TEXT NOT NULL,
+        score        INTEGER NOT NULL,
+        total        INTEGER NOT NULL,
+        needs_review INTEGER NOT NULL DEFAULT 0,
+        FOREIGN KEY (sheet_id) REFERENCES answer_key_sheets (id) ON DELETE CASCADE,
+        FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE SET NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS scan_result_details (
+        result_id        TEXT NOT NULL,
+        question_number  INTEGER NOT NULL,
+        detected_answer  TEXT,
+        is_correct       INTEGER NOT NULL,
+        confidence       TEXT NOT NULL,
+        PRIMARY KEY (result_id, question_number),
+        FOREIGN KEY (result_id) REFERENCES scan_results (id) ON DELETE CASCADE
+      )
+    ''');
+
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_scan_results_sheet ON scan_results (sheet_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_answer_key_items_competency ON answer_key_items (competency_id)',
+    );
   }
 
   Future<void> _seedDepEdDefaultsIfNeeded(
@@ -484,6 +582,7 @@ class DatabaseService {
       'CREATE TABLE submissions (id TEXT PRIMARY KEY, assignment_id TEXT NOT NULL, student_id TEXT NOT NULL, status TEXT NOT NULL, score REAL, FOREIGN KEY (assignment_id) REFERENCES assignments (id) ON DELETE CASCADE, FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE CASCADE)',
     );
 
+    await _createOmrTables(db);
     await _seedDepEdDefaultsIfNeeded(db);
   }
 

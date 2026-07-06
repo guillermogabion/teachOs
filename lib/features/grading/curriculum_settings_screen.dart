@@ -59,7 +59,7 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text(
-          'New Curriculum Framework',
+          'New Grading Framework',
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
         ),
         // --- FIX: Wrapped content in SingleChildScrollView and SizedBox ---
@@ -637,7 +637,7 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
                       color: _Brand.teal,
                     ),
                     label: const Text(
-                      'Create Custom Curriculum Framework',
+                      'Create Custom Grading Framework',
                       style: TextStyle(color: _Brand.teal),
                     ),
                     style: OutlinedButton.styleFrom(

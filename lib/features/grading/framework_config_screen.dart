@@ -670,7 +670,7 @@
 //           crossAxisAlignment: CrossAxisAlignment.start,
 //           children: [
 //             const Text(
-//               'Curriculum Configuration',
+//               'Grading Configuration',
 //               style: TextStyle(
 //                 color: Colors.black87,
 //                 fontSize: 16,
@@ -795,7 +795,7 @@
 //                   )
 //                 else
 //                   const Text(
-//                     'Perfect! Curriculum weights are balanced.',
+//                     'Perfect! Grading weights are balanced.',
 //                     style: TextStyle(
 //                       fontSize: 12,
 //                       color: _Brand.tealMid,
@@ -1796,7 +1796,7 @@ class _FrameworkConfigScreenState extends State<FrameworkConfigScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Curriculum Configuration',
+              'Grading Configuration',
               style: TextStyle(
                 color: Colors.black87,
                 fontSize: 16,
@@ -1965,7 +1965,7 @@ class _FrameworkConfigScreenState extends State<FrameworkConfigScreen> {
                     ],
                     if (allOk)
                       const Text(
-                        'Perfect! Curriculum weights are balanced.',
+                        'Perfect! Grade weights are balanced.',
                         style: TextStyle(
                           fontSize: 12,
                           color: _Brand.tealMid,

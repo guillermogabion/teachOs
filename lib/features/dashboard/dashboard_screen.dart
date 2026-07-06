@@ -17,6 +17,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:geocoding/geocoding.dart';
 import '../assignments/legacy_assignments_screen.dart';
+import '../omr/answer_key_sheet_list_screen.dart';
 
 // ─── Brand palette ────────────────────────────────────────────────────────────
 class _Brand {
@@ -309,6 +310,14 @@ class _DashboardScreenState extends State<DashboardScreen>
       _Brand.pinkSurf,
       _Brand.pinkText,
       const QuestionBankScreen(),
+    ),
+    _QAItem(
+      'Scan Answer Sheets',
+      'Camera OMR & Item Analysis',
+      Icons.document_scanner_rounded,
+      _Brand.greenSurf,
+      _Brand.greenText,
+      const AnswerKeySheetListScreen(),
     ),
     // _QAItem(
     //   'Assignments',
