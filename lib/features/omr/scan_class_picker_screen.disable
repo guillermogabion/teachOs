@@ -1,0 +1,304 @@
+// lib/features/omr/scan_class_picker_screen.dart
+
+import 'package:flutter/material.dart';
+import '../class_management/models/section_model.dart';
+import '../class_management/repositories/section_repository.dart';
+import 'scan_sheet_screen.dart';
+
+// ─── Brand palette (shared with the rest of the app) ──────────────────────────
+class _Brand {
+  static const tealDark = Color(0xFF085041);
+  static const tealMid = Color(0xFF0F6E56);
+  static const teal = Color(0xFF1D9E75);
+  static const tealSurf = Color(0xFFEAF8F3);
+  static const tealBorder = Color(0xFF9FE1CB);
+}
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// First screen in the Scan flow: pick which class you're scanning for.
+/// Tapping a card opens [ScanSheetScreen] scoped to that section, where the
+/// assessment, student, and camera all live together.
+///
+/// Also doubles as the forced "which class is this for?" step when a scan
+/// is launched from a reusable answer key sheet that isn't tied to any one
+/// section -- [preselectedSheetId] carries that sheet through so it's
+/// already selected once a class is chosen, instead of the teacher having
+/// to pick it again.
+class ScanClassPickerScreen extends StatefulWidget {
+  final String? preselectedSheetId;
+
+  const ScanClassPickerScreen({super.key, this.preselectedSheetId});
+
+  @override
+  State<ScanClassPickerScreen> createState() => _ScanClassPickerScreenState();
+}
+
+class _ScanClassPickerScreenState extends State<ScanClassPickerScreen> {
+  final _sectionRepo = SectionRepository();
+
+  List<Section> _sections = [];
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSections();
+  }
+
+  Future<void> _loadSections() async {
+    final sections = await _sectionRepo.getActiveSections();
+    if (mounted) {
+      setState(() {
+        _sections = sections;
+        _isLoading = false;
+      });
+    }
+  }
+
+  void _openClass(Section section) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ScanSheetScreen(
+          sectionId: section.id,
+          sectionName: section.name,
+          initialSheetId: widget.preselectedSheetId,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      appBar: _buildAppBar(),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator(color: _Brand.teal))
+          : _sections.isEmpty
+          ? _buildEmptyState()
+          : _buildList(),
+    );
+  }
+
+  PreferredSizeWidget _buildAppBar() {
+    return AppBar(
+      backgroundColor: Colors.white,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      titleSpacing: 0,
+      leading: IconButton(
+        icon: Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            border: Border.all(color: Colors.grey.shade200),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: const Icon(
+            Icons.arrow_back_rounded,
+            size: 17,
+            color: Colors.black54,
+          ),
+        ),
+        onPressed: () => Navigator.pop(context),
+      ),
+      title: const Text(
+        'Scan Answer Sheets',
+        style: TextStyle(
+          fontWeight: FontWeight.w600,
+          color: Colors.black87,
+          fontSize: 17,
+          letterSpacing: -0.2,
+        ),
+      ),
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(0.5),
+        child: Divider(
+          height: 0.5,
+          thickness: 0.5,
+          color: Colors.grey.shade200,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 40),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: _Brand.tealSurf,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(
+                Icons.document_scanner_outlined,
+                color: _Brand.tealMid,
+                size: 28,
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'No active classes',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: Colors.black87,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Add a class first, then come back here to scan answer sheets.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                color: Colors.black45,
+                height: 1.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildList() {
+    return RefreshIndicator(
+      onRefresh: _loadSections,
+      color: _Brand.teal,
+      child: ListView.builder(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        itemCount: _sections.length + 1, // +1 for header
+        itemBuilder: (context, index) {
+          if (index == 0) return _buildListHeader();
+          final section = _sections[index - 1];
+          return _buildClassCard(section);
+        },
+      ),
+    );
+  }
+
+  Widget _buildListHeader() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 0, 0, 12),
+      child: Text(
+        widget.preselectedSheetId != null
+            ? "This sheet isn't tied to a class — select one to scan for"
+            : 'Select a class to scan for',
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: Colors.black38,
+          letterSpacing: 0.7,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClassCard(Section section) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 0, 0, 10),
+      child: InkWell(
+        onTap: () => _openClass(section),
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.grey.shade200),
+          ),
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              _buildGradeBadge(section.gradeLevel),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      section.name,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black87,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Adviser: ${section.adviserName ?? 'Unassigned'}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.black45,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: _Brand.tealSurf,
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: _Brand.tealBorder, width: 0.8),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.document_scanner_outlined,
+                      size: 13,
+                      color: _Brand.tealDark,
+                    ),
+                    SizedBox(width: 4),
+                    Text(
+                      'Scan',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: _Brand.tealDark,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGradeBadge(int gradeLevel) {
+    return Container(
+      width: 42,
+      height: 42,
+      decoration: BoxDecoration(
+        color: _Brand.tealSurf,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Center(
+        child: Text(
+          'G$gradeLevel',
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: _Brand.tealDark,
+          ),
+        ),
+      ),
+    );
+  }
+}

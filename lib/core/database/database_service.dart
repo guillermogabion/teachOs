@@ -471,7 +471,7 @@ class DatabaseService {
     ];
     for (var i = 0; i < wwSubs.length; i++) {
       await db.insert('grade_subcategories', {
-        'id': 'sub_ww_default_\$i',
+        'id': 'sub_ww_default_$i',
         'category_id': wwId,
         'name': wwSubs[i],
         'weight_percentage': null,
@@ -488,7 +488,7 @@ class DatabaseService {
     ];
     for (var i = 0; i < ptSubs.length; i++) {
       await db.insert('grade_subcategories', {
-        'id': 'sub_pt_default_\$i',
+        'id': 'sub_pt_default_$i',
         'category_id': ptId,
         'name': ptSubs[i],
         'weight_percentage': null,

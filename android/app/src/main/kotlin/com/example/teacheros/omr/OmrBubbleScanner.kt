@@ -74,7 +74,7 @@ class OmrBubbleScanner(context: Context? = null) {
     companion object {
         private const val MIN_BUBBLE_AREA = 150.0
         private const val MAX_BUBBLE_AREA = 4000.0
-        private const val MIN_CIRCULARITY = 0.6
+        private const val MIN_CIRCULARITY = 0.55
         private const val FILL_THRESHOLD = 0.35
         private const val CONFIDENCE_GAP = 0.15
 
@@ -88,7 +88,10 @@ class OmrBubbleScanner(context: Context? = null) {
         // correctly-sized printed marker.
         private const val MARKER_MIN_AREA = 3000.0
         private const val MARKER_MAX_AREA = 20000.0
-        private const val MARKER_MIN_EXTENT = 0.8
+        // Widened from 0.8 -- a crease or a dirt-shadow eating into part
+        // of a marker's square reduces its filled area a bit without it
+        // stopping being recognizably a marker.
+        private const val MARKER_MIN_EXTENT = 0.75
 
         /** Every fixed-pixel threshold above was tuned at this scale. See
          * normalizeScale(). */
@@ -153,8 +156,10 @@ class OmrBubbleScanner(context: Context? = null) {
         if (image !== original) original.release()
 
         val warped = detectAndWarpPaper(image)
-        val gray = Mat()
-        Imgproc.cvtColor(warped, gray, Imgproc.COLOR_BGR2GRAY)
+        val grayRaw = Mat()
+        Imgproc.cvtColor(warped, grayRaw, Imgproc.COLOR_BGR2GRAY)
+        val gray = enhanceContrast(grayRaw)
+        grayRaw.release()
 
         val (bubbles, thresh) = findBubbleContours(gray)
         try {
@@ -180,13 +185,27 @@ class OmrBubbleScanner(context: Context? = null) {
             // used one physical column at that size; it starts biting
             // exactly once a sheet needs a second column.
             val layoutColumns = expectedLayoutColumns(numQuestions)
+            // Keep the pre-size-filter rows too (allRowsDiag) purely for
+            // diagnostics -- when cleanRows comes back short (or empty),
+            // the *sizes* of the rows that got discarded tell us whether
+            // filterByColumnAlignment is dropping real bubbles (rows come
+            // out smaller than choiceLabels.size) or groupIntoRows is
+            // merging distinct rows together (rows come out larger).
+            // Without this we're guessing at which stage is actually
+            // broken.
+            val allRowsDiag = mutableListOf<List<Box>>()
             val cleanRows: List<List<Box>> = if (layoutColumns <= 1) {
                 val filtered = filterByColumnAlignment(bubbles, choiceLabels.size)
-                groupIntoRows(filtered).filter { it.size == choiceLabels.size }
+                val rows = groupIntoRows(filtered)
+                allRowsDiag.addAll(rows)
+                rows.filter { it.size == choiceLabels.size }
             } else {
-                val perColumnBoxes = splitIntoLayoutColumns(bubbles, choiceLabels.size, layoutColumns)
+                val perColumnBoxes = splitIntoLayoutColumns(bubbles, layoutColumns)
                 perColumnBoxes.flatMap { colBoxes ->
-                    groupIntoRows(colBoxes).filter { it.size == choiceLabels.size }
+                    val filtered = filterByColumnAlignment(colBoxes, choiceLabels.size)
+                    val rows = groupIntoRows(filtered)
+                    allRowsDiag.addAll(rows)
+                    rows.filter { it.size == choiceLabels.size }
                 }
             }
 
@@ -194,15 +213,21 @@ class OmrBubbleScanner(context: Context? = null) {
             var needsReview = false
             if (cleanRows.size != numQuestions) {
                 needsReview = true
+                val sizeHistogram = allRowsDiag.map { it.size }
+                    .groupingBy { it }.eachCount()
+                    .toSortedMap()
+                    .entries.joinToString(", ") { "${it.value}x${it.key}" }
                 warning = "Detected ${cleanRows.size} answer rows but the key has " +
-                    "$numQuestions questions. Retake the photo (flatter angle, better " +
-                    "lighting) or review manually."
+                    "$numQuestions questions. [diag: ${bubbles.size} raw bubbles, " +
+                    "${allRowsDiag.size} rows formed, sizes(count x size)=[$sizeHistogram], " +
+                    "expected size=${choiceLabels.size}, layoutColumns=$layoutColumns] " +
+                    "Retake the photo (flatter angle, better lighting) or review manually."
             }
 
             val answers = mutableListOf<DetectedAnswer>()
             for (i in cleanRows.indices) {
                 if (i >= numQuestions) break
-                answers.add(resolveQuestion(thresh, gray, cleanRows[i], i + 1, choiceLabels))
+                answers.add(resolveQuestion(gray, cleanRows[i], i + 1, choiceLabels))
             }
 
             return ScanOutcome(answers = answers, needsReview = needsReview, warning = warning)
@@ -257,8 +282,10 @@ class OmrBubbleScanner(context: Context? = null) {
         // this path triggers often in practice, the printed markers
         // probably aren't dark/solid enough, or the photo is taken in poor
         // light.
-        val gray = Mat()
-        Imgproc.cvtColor(image, gray, Imgproc.COLOR_BGR2GRAY)
+        val grayRaw = Mat()
+        Imgproc.cvtColor(image, grayRaw, Imgproc.COLOR_BGR2GRAY)
+        val gray = enhanceContrast(grayRaw)
+        grayRaw.release()
         val blurred = Mat()
         Imgproc.GaussianBlur(gray, blurred, Size(5.0, 5.0), 0.0)
         val edged = Mat()
@@ -296,13 +323,24 @@ class OmrBubbleScanner(context: Context? = null) {
      * side length) or null if fewer than four solid, roughly-square
      * candidates were found. */
     private fun detectCornerMarkers(image: Mat): Pair<List<Point>, Double>? {
-        val gray = Mat()
-        Imgproc.cvtColor(image, gray, Imgproc.COLOR_BGR2GRAY)
+        val grayRaw = Mat()
+        Imgproc.cvtColor(image, grayRaw, Imgproc.COLOR_BGR2GRAY)
+        val gray = enhanceContrast(grayRaw)
+        grayRaw.release()
+
         val thresh = Mat()
         Imgproc.threshold(
             gray, thresh, 0.0, 255.0,
             Imgproc.THRESH_BINARY_INV + Imgproc.THRESH_OTSU,
         )
+
+        // Bridges a crease or a dirt/shadow patch that splits one marker's
+        // solid square into two disconnected blobs -- same idea as the
+        // bubble-level gap-closing in findBubbleContours, sized up since
+        // markers are physically much bigger (~71pt vs a ~16pt bubble).
+        val gapKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(5.0, 5.0))
+        Imgproc.morphologyEx(thresh, thresh, Imgproc.MORPH_CLOSE, gapKernel)
+        gapKernel.release()
 
         val contours = mutableListOf<MatOfPoint>()
         val hierarchy = Mat()
@@ -331,7 +369,10 @@ class OmrBubbleScanner(context: Context? = null) {
             val rh = rotRect.size.height
             if (rw <= 0 || rh <= 0) continue
             val aspect = max(rw, rh) / min(rw, rh)
-            if (aspect > 1.35) continue
+            // Widened from 1.35 -- combined tilt + a slight crease/dirt
+            // shadow along one edge can foreshorten a square marker's
+            // rotated bounding box a bit more than tilt alone.
+            if (aspect > 1.5) continue
             val extent = area / (rw * rh)
             if (extent < MARKER_MIN_EXTENT) continue
 
@@ -339,7 +380,11 @@ class OmrBubbleScanner(context: Context? = null) {
             val approx = MatOfPoint2f()
             Imgproc.approxPolyDP(c2f, approx, 0.04 * peri, true)
             val approxCount = approx.toArray().size
-            if (approxCount < 4 || approxCount > 6) continue
+            // Widened upper bound from 6 -- a crease or dirt-shadow eating
+            // into one corner of the square can add an extra vertex or two
+            // to the polygon approximation without it stopping being
+            // recognizably a (distorted) square.
+            if (approxCount < 4 || approxCount > 8) continue
 
             candidates.add(Candidate(rotRect.center.x, rotRect.center.y, (rw + rh) / 2.0))
         }
@@ -441,6 +486,19 @@ class OmrBubbleScanner(context: Context? = null) {
             blockSize, 10.0,
         )
 
+        // Small morphological close -- same purpose as the marker-level
+        // gap-closing in detectCornerMarkers, sized way down: a crease or
+        // a dirt/shadow patch can split a single bubble's own outline
+        // into two disconnected arcs just as easily as it can a corner
+        // marker's. Kept small on purpose -- a kernel much bigger than
+        // this risks bridging the actual gap between two adjacent
+        // answer-choice bubbles (they sit roughly half a bubble-width
+        // apart -- see _choiceGap in answer_sheet_pdf_service.dart),
+        // which would merge two real, distinct bubbles into one blob.
+        val gapKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(3.0, 3.0))
+        Imgproc.morphologyEx(thresh, thresh, Imgproc.MORPH_CLOSE, gapKernel)
+        gapKernel.release()
+
         val contours = mutableListOf<MatOfPoint>()
         val hierarchy = Mat()
         Imgproc.findContours(
@@ -461,13 +519,20 @@ class OmrBubbleScanner(context: Context? = null) {
 
             val rect = Imgproc.boundingRect(c)
             val aspect = rect.width / rect.height.toDouble()
-            if (aspect < 0.7 || aspect > 1.3) continue
+            // Widened from 0.7-1.3 -- a crumple or slight residual tilt
+            // can foreshorten an individual bubble's outline into a mild
+            // ellipse, same reasoning as MIN_CIRCULARITY above.
+            if (aspect < 0.65 || aspect > 1.4) continue
 
             boxes.add(Box(rect.x, rect.y, rect.width, rect.height))
         }
 
-        // thresh is returned (not released here) -- the caller needs it
-        // later for per-bubble fill-ratio scoring in resolveQuestion().
+        // thresh is returned (not released here) so the caller's `finally`
+        // block can release it -- it's not used for anything past this
+        // function anymore. Fill-ratio scoring uses its own fresh,
+        // per-bubble threshold instead (see bubbleFillRatio()); reusing
+        // this shared, page-wide one for scoring was a real bug, not a
+        // style choice -- see bubbleFillRatio()'s comment for why.
         return Pair(deduplicateBubbles(boxes), thresh)
     }
 
@@ -500,7 +565,14 @@ class OmrBubbleScanner(context: Context? = null) {
 
         val clusters = mutableListOf(mutableListOf(centers.first()))
         for (c in centers.drop(1)) {
-            if (c - clusters.last().last() <= avgW * 0.5) {
+            // Widened from 0.5x -- same non-planar-warping reasoning as
+            // groupIntoRows' rowGapRatio, applied to horizontal alignment
+            // instead. Stays under the ~1.5x (bubble-width + choice-gap)/
+            // bubble-width ratio the printed layout guarantees between
+            // distinct answer choices (see _choiceGap in
+            // answer_sheet_pdf_service.dart), so real choices still can't
+            // merge under normal printing.
+            if (c - clusters.last().last() <= avgW * 0.6) {
                 clusters.last().add(c)
             } else {
                 clusters.add(mutableListOf(c))
@@ -522,6 +594,40 @@ class OmrBubbleScanner(context: Context? = null) {
         return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2.0
     }
 
+    /** Boosts LOCAL contrast via CLAHE before any thresholding step. This
+     * one change is what makes tilt, dirt, and low light all more
+     * tolerable at once, because they all show up as the same underlying
+     * problem: uneven local contrast rather than a single, uniform
+     * brightness level across the page. A tilted sheet catches light
+     * unevenly across its surface; a smudge or dirt spot is a small,
+     * local darkening that isn't ink; a dim room lowers contrast
+     * everywhere and unevenly. A single global threshold (or even one
+     * global contrast stretch) can't adapt to any of that -- CLAHE
+     * computes the adjustment per tile instead.
+     *
+     * The mild blur first matters specifically for low light and for
+     * dirt: a phone camera forced to a higher ISO in a dim room produces
+     * visibly more sensor grain, and a dust speck or paper-fiber texture
+     * is itself a small amount of noise -- CLAHE's local contrast boost
+     * would otherwise amplify either right along with real edges. A 3x3
+     * kernel is small enough that it doesn't meaningfully soften anything
+     * at the scale of a printed circle or corner marker. clipLimit=2.0
+     * and an 8x8 tile grid are standard starting values, not something
+     * tuned against real captures from this specific pipeline -- if
+     * results are still inconsistent, that's the first place to adjust.
+     */
+    private fun enhanceContrast(gray: Mat): Mat {
+        val denoised = Mat()
+        Imgproc.GaussianBlur(gray, denoised, Size(3.0, 3.0), 0.0)
+
+        val enhanced = Mat()
+        val clahe = Imgproc.createCLAHE(2.0, Size(8.0, 8.0))
+        clahe.apply(denoised, enhanced)
+        clahe.collectGarbage()
+        denoised.release()
+        return enhanced
+    }
+
     /** MUST mirror _bubbleGrid()'s column-count thresholds in
      * answer_sheet_pdf_service.dart exactly -- the scanner needs to know
      * how many physical page-columns of questions to expect so it can
@@ -539,63 +645,68 @@ class OmrBubbleScanner(context: Context? = null) {
      * grouping -- see the comment at the scan() call site for why this is
      * necessary once a sheet uses more than one physical column.
      *
-     * [choicesPerRow] (choiceLabels.size) is how many distinct X-clusters
-     * exist WITHIN one physical column (one per answer choice); this
-     * function expects choicesPerRow * layoutColumns total clusters
-     * across the whole sheet and partitions them left-to-right into
-     * [layoutColumns] groups of [choicesPerRow], matching the left-to-
-     * right column order _bubbleGrid() assigns question ranges in.
+     * Finds the (layoutColumns - 1) LARGEST gaps in sorted X-centers and
+     * splits there, rather than first trying to identify exactly
+     * choicesPerRow * layoutColumns individual choice-position clusters
+     * and chunking them by count. That earlier design was fragile in a
+     * specific, deterministic way: it required finding EXACTLY the right
+     * cluster count, and fell back to treating the WHOLE sheet as one
+     * physical column the moment it found even one fewer cluster than
+     * expected (a choice position splitting into two sub-clusters from
+     * print/scan drift, one row missing a bubble, a stray glyph -- any of
+     * these could trip it). That fallback is exactly the original
+     * cross-column bug: groupIntoRows() merges every column's same-height
+     * rows together, and the downstream `size == choiceLabels.size`
+     * filter then discards nearly everything -- consistent with
+     * higher-question-count (multi-column) scans coming back with almost
+     * no answers at all.
+     *
+     * The gap between physical page-columns is, by construction of the
+     * printed layout, reliably the largest kind of horizontal gap on the
+     * page -- bigger than the gap between adjacent answer choices within
+     * one row, and bigger than the row-to-row jitter within one choice's
+     * own column of dots. Finding the biggest gaps directly needs no
+     * tuned ratio constant and degrades gracefully with imperfect
+     * detection instead of failing outright on an exact-count mismatch.
+     *
+     * filterByColumnAlignment() still runs on each resulting column
+     * separately afterward (see the scan() call site) to strip stray
+     * glyphs within that column -- this function only handles the
+     * page-column split itself.
      */
-    private fun splitIntoLayoutColumns(
-        boxes: List<Box>,
-        choicesPerRow: Int,
-        layoutColumns: Int,
-    ): List<List<Box>> {
-        if (layoutColumns <= 1 || boxes.size <= choicesPerRow) return listOf(boxes)
+    private fun splitIntoLayoutColumns(boxes: List<Box>, layoutColumns: Int): List<List<Box>> {
+        if (layoutColumns <= 1) return listOf(boxes)
 
-        val avgW = median(boxes.map { it.w.toDouble() })
-        val centers = boxes.map { it.cx }.sorted()
+        val sortedCenters = boxes.map { it.cx }.sorted()
+        if (sortedCenters.size <= layoutColumns) return listOf(boxes)
 
-        // Same small-gap clustering filterByColumnAlignment() uses to find
-        // individual choice-bubble X-positions -- but here we expect
-        // choicesPerRow * layoutColumns of them (one per choice, per page
-        // column), not just choicesPerRow.
-        val clusters = mutableListOf(mutableListOf(centers.first()))
-        for (c in centers.drop(1)) {
-            if (c - clusters.last().last() <= avgW * 0.5) {
-                clusters.last().add(c)
-            } else {
-                clusters.add(mutableListOf(c))
-            }
+        val gaps = (1 until sortedCenters.size).map { i ->
+            Triple(sortedCenters[i] - sortedCenters[i - 1], sortedCenters[i - 1], sortedCenters[i])
         }
-
-        val expectedSlots = choicesPerRow * layoutColumns
-        if (clusters.size < expectedSlots) {
-            // Fewer distinct X-positions than expected (e.g. a mostly
-            // blank or badly warped sheet) -- fall back to one group
-            // rather than guessing a split that isn't really there. The
-            // existing needsReview mismatch check downstream still
-            // catches this case safely.
-            return listOf(boxes)
-        }
-
-        val goodClusters = clusters.sortedByDescending { it.size }.take(expectedSlots)
-            .sortedBy { it.average() }
-
-        val colRanges = (0 until layoutColumns).map { colIdx ->
-            val slotClusters = goodClusters.subList(colIdx * choicesPerRow, (colIdx + 1) * choicesPerRow)
-            Pair(slotClusters.minOf { it.min() } - avgW, slotClusters.maxOf { it.max() } + avgW)
-        }
+        val splitPoints = gaps.sortedByDescending { it.first }
+            .take(layoutColumns - 1)
+            .map { (it.second + it.third) / 2.0 }
+            .sorted()
 
         val columnBoxLists = List(layoutColumns) { mutableListOf<Box>() }
         for (b in boxes) {
-            val colIdx = colRanges.indexOfFirst { (lo, hi) -> b.cx in lo..hi }
-            if (colIdx >= 0) columnBoxLists[colIdx].add(b)
+            val colIdx = splitPoints.count { it < b.cx }.coerceAtMost(layoutColumns - 1)
+            columnBoxLists[colIdx].add(b)
         }
         return columnBoxLists
     }
 
-    private fun groupIntoRows(boxes: List<Box>, rowGapRatio: Double = 0.6): List<List<Box>> {
+    // Widened from 0.6 -- a 4-corner perspective warp assumes the paper
+    // is perfectly flat, which a crumple/fold violates locally even after
+    // correcting for overall tilt/rotation. This gives each row's
+    // detected Y-center some slack to drift a little without splitting
+    // into two rows or merging into a neighbor. Stays well short of the
+    // ~1.375x (bubble-height + row-gap)/bubble-height ratio baked into
+    // the printed layout (see answer_sheet_pdf_service.dart's
+    // _bubbleDiameter/_rowGap), so genuinely distinct rows still can't
+    // merge under normal printing -- only real, page-shaped warping this
+    // tolerance is meant for eats into that margin.
+    private fun groupIntoRows(boxes: List<Box>, rowGapRatio: Double = 0.7): List<List<Box>> {
         if (boxes.isEmpty()) return emptyList()
         val sorted = boxes.sortedBy { it.y }
         val avgH = median(sorted.map { it.h.toDouble() })
@@ -617,9 +728,51 @@ class OmrBubbleScanner(context: Context? = null) {
 
     // ── Resolve + score ────────────────────────────────────────────────────
 
-    private fun bubbleFillRatio(thresh: Mat, box: Box): Double {
+    /** Computes how much of one bubble's interior is shaded, using a FRESH
+     * Otsu threshold computed on just this bubble's own small crop from
+     * [gray] -- NOT the single page-wide adaptive-threshold image used
+     * for contour-finding (see findBubbleContours()).
+     *
+     * Reusing that shared image for fill scoring is a real regression,
+     * not a style choice: a fully-shaded bubble is a large, roughly
+     * uniform dark blob, and a pixel well inside it can end up with a
+     * neighborhood window that's almost entirely uniform darkness --
+     * exactly the condition adaptive thresholding handles badly, since it
+     * needs local contrast (both dark and light) to compute a meaningful
+     * threshold at all. The practical effect is clearly-shaded bubbles
+     * intermittently failing to register as filled.
+     *
+     * A fresh Otsu split on just this bubble's own crop doesn't have that
+     * problem: it's directly separating the two classes that actually
+     * exist in this small region (ink vs paper), which is exactly what
+     * Otsu is for, and it's immune to whatever lighting gradient is
+     * happening elsewhere on the page since it never looks past this
+     * bubble's own pixels. Locating bubbles (contour-finding) and scoring
+     * how filled each one is are different problems -- this decouples
+     * them instead of reusing one threshold pass for both. This still
+     * works fine alongside enhanceContrast(): that step improves the
+     * source `gray` everything else is derived from, it doesn't replace
+     * the need for a properly-scoped threshold at scoring time.
+     *
+     * The small morphological open (erosion then dilation) after
+     * thresholding strips out small noise specks -- a fleck of dirt, a
+     * bit of paper texture -- without meaningfully shrinking a genuine,
+     * much larger pencil/pen fill. Skipping this would let a stray dark
+     * speck nudge an actually-blank bubble's fill ratio up, which is
+     * exactly what "dirt, not too obvious" would otherwise look like to
+     * this function. */
+    private fun bubbleFillRatio(gray: Mat, box: Box): Double {
         val roi = Rect(box.x, box.y, box.w, box.h)
-        val crop = Mat(thresh, roi)
+        val crop = Mat(gray, roi)
+        val localThresh = Mat()
+        Imgproc.threshold(
+            crop, localThresh, 0.0, 255.0,
+            Imgproc.THRESH_BINARY_INV + Imgproc.THRESH_OTSU,
+        )
+        val noiseKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(2.0, 2.0))
+        Imgproc.morphologyEx(localThresh, localThresh, Imgproc.MORPH_OPEN, noiseKernel)
+        noiseKernel.release()
+
         val mask = Mat.zeros(box.h, box.w, CvType.CV_8UC1)
         Imgproc.ellipse(
             mask,
@@ -629,27 +782,25 @@ class OmrBubbleScanner(context: Context? = null) {
             Scalar(255.0), -1,
         )
         val masked = Mat()
-        Core.bitwise_and(crop, mask, masked)
+        Core.bitwise_and(localThresh, mask, masked)
         val filled = Core.countNonZero(masked)
         val total = Core.countNonZero(mask)
 
-        // These are called once per bubble (tens of times per scan) --
-        // release eagerly so native memory doesn't accumulate across a
-        // long scanning session. `crop` is a view onto `thresh`'s data, so
-        // releasing it only drops this Mat header, not the shared buffer.
-        crop.release(); mask.release(); masked.release()
+        // Called once per bubble (tens of times per scan) -- release
+        // eagerly so native memory doesn't accumulate across a long
+        // scanning session.
+        crop.release(); localThresh.release(); mask.release(); masked.release()
 
         return if (total > 0) filled.toDouble() / total else 0.0
     }
 
     private fun resolveQuestion(
-        thresh: Mat,
         gray: Mat,
         rowBoxes: List<Box>,
         questionNumber: Int,
         choiceLabels: List<String>,
     ): DetectedAnswer {
-        val ratios = rowBoxes.map { bubbleFillRatio(thresh, it) }
+        val ratios = rowBoxes.map { bubbleFillRatio(gray, it) }
         val sortedRatios = ratios.sortedDescending()
         val top = sortedRatios[0]
         val second = if (sortedRatios.size > 1) sortedRatios[1] else 0.0
