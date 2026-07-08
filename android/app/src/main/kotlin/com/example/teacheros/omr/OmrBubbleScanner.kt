@@ -31,6 +31,8 @@ import android.content.Context
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.MatOfByte
+import org.opencv.core.MatOfDouble
 import org.opencv.core.MatOfPoint
 import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
@@ -96,6 +98,22 @@ class OmrBubbleScanner(context: Context? = null) {
         /** Every fixed-pixel threshold above was tuned at this scale. See
          * normalizeScale(). */
         private const val NORMALIZE_TARGET_WIDTH = 900.0
+
+        // ── checkFraming() thresholds ──────────────────────────────────
+        // Starting values, not yet validated against real device frames
+        // the way the detection thresholds above were -- this is the
+        // first thing to adjust if the live guide box reads "ready" on
+        // frames that then fail a real scan(), or never reads "ready" on
+        // frames that would have scanned fine.
+        //
+        // Variance of the Laplacian as a blur proxy: a sharp image has
+        // lots of high-frequency edge content (large variance in the
+        // second derivative); a blurry/motion-smeared one is locally flat
+        // almost everywhere (low variance). Standard cheap technique, not
+        // OMR-specific.
+        private const val MIN_FRAMING_SHARPNESS = 60.0
+        private const val MIN_FRAMING_BRIGHTNESS = 50.0
+        private const val MAX_FRAMING_BRIGHTNESS = 215.0
     }
 
     /** Thrown only for genuine failures (undecodable file, etc.) -- "no
@@ -126,11 +144,55 @@ class OmrBubbleScanner(context: Context? = null) {
         val answers: List<DetectedAnswer>,
         val needsReview: Boolean,
         val warning: String?,
+        /** JPEG bytes of the flattened (perspective-corrected, corner-
+         * cropped) sheet -- the same `warped` Mat the rest of scan() reads
+         * bubbles from, just re-encoded for display. Lets the review
+         * screen show the teacher exactly what got scanned (bubbles
+         * visible, sheet squared-up) rather than the original tilted
+         * photo. Null only if encoding itself fails -- never withheld just
+         * because bubble detection also failed. */
+        val warpedImageJpeg: ByteArray?,
     ) {
         fun toMap(): Map<String, Any?> = mapOf(
             "answers" to answers.map { it.toMap() },
             "needsReview" to needsReview,
             "warning" to warning,
+            "warpedImageJpeg" to warpedImageJpeg,
+        )
+    }
+
+    /** Result of [checkFraming] -- a cheap "would a real scan() probably
+     * work on this frame?" check meant to run continuously off live
+     * camera preview frames, NOT a scan result itself. */
+    data class FramingCheck(
+        val ready: Boolean,
+        val cornersFound: Boolean,
+        val sharpness: Double,
+        val brightness: Double,
+        /** Human-readable, e.g. "Align all 4 corner markers; Hold steady"
+         * -- shown directly in the live guide-box UI. */
+        val message: String,
+        /** [tl.x, tl.y, tr.x, tr.y, br.x, br.y, bl.x, bl.y] of the four
+         * detected corner markers, in the pixel space of the analyzed
+         * (normalized) frame -- i.e. [0, frameWidth] x [0, frameHeight],
+         * NOT the original camera-sensor resolution. Null if fewer than
+         * four markers were found this frame. The Flutter side maps these
+         * onto the live preview using frameWidth/frameHeight below, so the
+         * on-screen quad tracks the actual sheet instead of sitting in a
+         * fixed spot. */
+        val corners: List<Double>?,
+        val frameWidth: Int,
+        val frameHeight: Int,
+    ) {
+        fun toMap(): Map<String, Any?> = mapOf(
+            "ready" to ready,
+            "cornersFound" to cornersFound,
+            "sharpness" to sharpness,
+            "brightness" to brightness,
+            "message" to message,
+            "corners" to corners,
+            "frameWidth" to frameWidth,
+            "frameHeight" to frameHeight,
         )
     }
 
@@ -156,6 +218,16 @@ class OmrBubbleScanner(context: Context? = null) {
         if (image !== original) original.release()
 
         val warped = detectAndWarpPaper(image)
+        // Encode now, immediately after the warp -- `warped` is released in
+        // this function's own `finally` block below regardless of outcome,
+        // so this is the only safe window to grab bytes for display.
+        val warpedImageJpeg: ByteArray? = runCatching {
+            val buf = MatOfByte()
+            Imgcodecs.imencode(".jpg", warped, buf)
+            val bytes = buf.toArray()
+            buf.release()
+            bytes
+        }.getOrNull()
         val grayRaw = Mat()
         Imgproc.cvtColor(warped, grayRaw, Imgproc.COLOR_BGR2GRAY)
         val gray = enhanceContrast(grayRaw)
@@ -168,6 +240,7 @@ class OmrBubbleScanner(context: Context? = null) {
                     answers = emptyList(),
                     needsReview = true,
                     warning = "No bubbles detected. Check lighting/framing and retake.",
+                    warpedImageJpeg = warpedImageJpeg,
                 )
             }
 
@@ -230,13 +303,97 @@ class OmrBubbleScanner(context: Context? = null) {
                 answers.add(resolveQuestion(gray, cleanRows[i], i + 1, choiceLabels))
             }
 
-            return ScanOutcome(answers = answers, needsReview = needsReview, warning = warning)
+            return ScanOutcome(
+                answers = answers,
+                needsReview = needsReview,
+                warning = warning,
+                warpedImageJpeg = warpedImageJpeg,
+            )
         } finally {
             image.release()
             if (warped !== image) warped.release()
             gray.release()
             thresh.release()
         }
+    }
+
+    /**
+     * Cheap, fast "is this frame worth a real scan?" check for driving a
+     * live camera guide box + auto-capture, called many times per second
+     * off live preview frames -- NOT the full scan() pipeline. Reuses
+     * detectCornerMarkers() (the same corner-marker logic scan() itself
+     * relies on -- if this says corners are found, scan()'s own paper-warp
+     * step will find the same thing) but never runs bubble detection,
+     * contrast enhancement, or row/column grouping, since none of that is
+     * needed just to know "is the sheet framed, sharp, and lit enough."
+     *
+     * [jpegBytes] comes straight from the `camera` plugin's
+     * startImageStream() -- the controller in scan_sheet_screen.dart is
+     * configured with ImageFormatGroup.jpeg, so each streamed frame
+     * arrives already JPEG-encoded (planes[0].bytes) and can be decoded
+     * directly here with no manual YUV->RGB conversion on either side.
+     */
+    fun checkFraming(jpegBytes: ByteArray): FramingCheck {
+        val encoded = MatOfByte(*jpegBytes)
+        val original = Imgcodecs.imdecode(encoded, Imgcodecs.IMREAD_COLOR)
+        encoded.release()
+        if (original.empty()) {
+            return FramingCheck(
+                ready = false, cornersFound = false, sharpness = 0.0, brightness = 0.0,
+                message = "Camera frame unreadable.", corners = null,
+                frameWidth = 0, frameHeight = 0,
+            )
+        }
+
+        val image = normalizeScale(original, NORMALIZE_TARGET_WIDTH)
+        if (image !== original) original.release()
+        val frameWidth = image.cols()
+        val frameHeight = image.rows()
+
+        val gray = Mat()
+        Imgproc.cvtColor(image, gray, Imgproc.COLOR_BGR2GRAY)
+
+        val brightness = Core.mean(gray).`val`[0]
+
+        val lap = Mat()
+        Imgproc.Laplacian(gray, lap, CvType.CV_64F)
+        val mean = MatOfDouble()
+        val stddev = MatOfDouble()
+        Core.meanStdDev(lap, mean, stddev)
+        val stdDevVal = stddev.toArray().getOrElse(0) { 0.0 }
+        val sharpness = stdDevVal * stdDevVal // variance of the Laplacian
+        lap.release(); mean.release(); stddev.release()
+
+        // Reject on brightness first: Laplacian variance on a too-dark or
+        // blown-out frame is meaningless noise, not a real sharpness
+        // signal, so a bad exposure shouldn't get to "sharp enough" at all.
+        val markerResult = if (brightness in MIN_FRAMING_BRIGHTNESS..MAX_FRAMING_BRIGHTNESS) {
+            detectCornerMarkers(image, lenient = true)
+        } else {
+            null
+        }
+        val corners = markerResult?.first?.flatMap { listOf(it.x, it.y) }
+        val cornersFound = corners != null
+
+        image.release()
+        gray.release()
+
+        val reasons = mutableListOf<String>()
+        if (brightness < MIN_FRAMING_BRIGHTNESS) reasons.add("Too dark")
+        if (brightness > MAX_FRAMING_BRIGHTNESS) reasons.add("Too bright / glare")
+        if (reasons.isEmpty() && !cornersFound) reasons.add("Align all 4 corner markers")
+        if (reasons.isEmpty() && sharpness < MIN_FRAMING_SHARPNESS) reasons.add("Hold steady")
+
+        return FramingCheck(
+            ready = reasons.isEmpty(),
+            cornersFound = cornersFound,
+            sharpness = sharpness,
+            brightness = brightness,
+            message = if (reasons.isEmpty()) "Ready" else reasons.joinToString("; "),
+            corners = corners,
+            frameWidth = frameWidth,
+            frameHeight = frameHeight,
+        )
     }
 
     /** Downscales [src] so its width is [targetWidth], preserving aspect
@@ -322,7 +479,19 @@ class OmrBubbleScanner(context: Context? = null) {
     /** Returns (marker center points in tl/tr/br/bl order, average marker
      * side length) or null if fewer than four solid, roughly-square
      * candidates were found. */
-    private fun detectCornerMarkers(image: Mat): Pair<List<Point>, Double>? {
+    /** [lenient] widens every tolerance below -- meant ONLY for
+     * checkFraming()'s live preview-frame check, never for the real
+     * scan() pipeline. Preview-stream frames are typically more
+     * compressed/lower quality than a full takePicture() capture, so the
+     * same thresholds that are appropriately strict for an actual saved
+     * scan can be too strict to ever succeed on a live frame -- which is
+     * exactly what an always-invisible tracking quad looks like from the
+     * UI side. Being wrong here costs nothing but firing auto-capture a
+     * touch earlier than ideal; the real scan() still re-applies its own
+     * strict, unmodified detection to whatever photo actually gets
+     * captured, so a slightly-too-eager live hint can't itself corrupt a
+     * saved result. */
+    private fun detectCornerMarkers(image: Mat, lenient: Boolean = false): Pair<List<Point>, Double>? {
         val grayRaw = Mat()
         Imgproc.cvtColor(image, grayRaw, Imgproc.COLOR_BGR2GRAY)
         val gray = enhanceContrast(grayRaw)
@@ -350,12 +519,17 @@ class OmrBubbleScanner(context: Context? = null) {
         )
         gray.release(); thresh.release(); hierarchy.release()
 
+        val minArea = if (lenient) MARKER_MIN_AREA * 0.4 else MARKER_MIN_AREA
+        val maxArea = if (lenient) MARKER_MAX_AREA * 1.5 else MARKER_MAX_AREA
+        val maxAspect = if (lenient) 1.8 else 1.5
+        val minExtent = if (lenient) MARKER_MIN_EXTENT * 0.85 else MARKER_MIN_EXTENT
+
         data class Candidate(val cx: Double, val cy: Double, val side: Double)
         val candidates = mutableListOf<Candidate>()
 
         for (c in contours) {
             val area = Imgproc.contourArea(c)
-            if (area < MARKER_MIN_AREA || area > MARKER_MAX_AREA) continue
+            if (area < minArea || area > maxArea) continue
 
             // Rotation-invariant squareness check via the minimum-area
             // (rotated) rectangle, NOT the axis-aligned bounding box. A
@@ -372,9 +546,9 @@ class OmrBubbleScanner(context: Context? = null) {
             // Widened from 1.35 -- combined tilt + a slight crease/dirt
             // shadow along one edge can foreshorten a square marker's
             // rotated bounding box a bit more than tilt alone.
-            if (aspect > 1.5) continue
+            if (aspect > maxAspect) continue
             val extent = area / (rw * rh)
-            if (extent < MARKER_MIN_EXTENT) continue
+            if (extent < minExtent) continue
 
             val peri = Imgproc.arcLength(c2f, true)
             val approx = MatOfPoint2f()

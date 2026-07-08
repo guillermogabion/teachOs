@@ -75,6 +75,21 @@ class OmrMethodChannelHandler(context: Context) : MethodChannel.MethodCallHandle
                     result.error("SCAN_FAILED", e.message, null)
                 }
             }
+            // Called many times per second off live camera preview frames
+            // (see scan_sheet_screen.dart's image stream) to drive the
+            // live guide-box color and auto-capture -- deliberately a
+            // separate, much cheaper call than "scanSheet" above, which
+            // only ever runs once per actual capture.
+            "checkFraming" -> {
+                try {
+                    ensureOpenCvLoaded()
+                    val imageBytes = call.argument<ByteArray>("imageBytes")
+                        ?: return result.error("BAD_ARGS", "imageBytes is required", null)
+                    result.success(scanner.checkFraming(imageBytes).toMap())
+                } catch (e: Exception) {
+                    result.error("FRAMING_CHECK_FAILED", e.message, null)
+                }
+            }
             else -> result.notImplemented()
         }
     }

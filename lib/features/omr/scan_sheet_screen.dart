@@ -28,6 +28,46 @@ class _RosterEntry {
   const _RosterEntry(this.id, this.name);
 }
 
+/// Draws the live "found the sheet" quadrilateral -- 4 points, already
+/// mapped to display coordinates by _mappedQuad() below -- as a stroked
+/// polygon with a small dot at each corner. Deliberately dumb: all the
+/// actual geometry/orientation work happens before this ever sees a point.
+class _QuadPainter extends CustomPainter {
+  final List<Offset>? points;
+  final Color color;
+  final double strokeWidth;
+
+  const _QuadPainter({
+    required this.points,
+    required this.color,
+    this.strokeWidth = 3,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pts = points;
+    if (pts == null || pts.length != 4) return;
+
+    final linePaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(Path()..addPolygon(pts, true), linePaint);
+
+    final dotPaint = Paint()..color = color;
+    for (final p in pts) {
+      canvas.drawCircle(p, 5, dotPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _QuadPainter oldDelegate) =>
+      oldDelegate.points != points ||
+      oldDelegate.color != color ||
+      oldDelegate.strokeWidth != strokeWidth;
+}
+
 class ScanSheetScreen extends StatefulWidget {
   final AnswerKeySheet sheet;
   const ScanSheetScreen({super.key, required this.sheet});
@@ -43,6 +83,24 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
 
   CameraController? _cameraController;
   Future<void>? _initFuture;
+
+  // ── Live framing check / auto-capture ─────────────────────────────────
+  // See checkFraming() in OmrBubbleScanner.kt. This never runs the real
+  // scan pipeline -- it only asks "is the sheet framed, lit, and sharp
+  // enough that a real scan would likely work," on a throttled stream of
+  // live preview frames, and drives the guide box + auto-capture below.
+  bool _streaming = false;
+  bool _checkingFrame = false;
+  bool _capturing = false;
+  bool _autoCapturing = false;
+  DateTime? _lastFrameCheckAt;
+  FramingCheck? _lastFraming;
+  int _readyStreak = 0;
+  static const _frameCheckInterval = Duration(milliseconds: 500);
+  // ~1.5s of continuously "ready" frames before auto-firing the shutter --
+  // long enough to not trigger on a single lucky frame mid-motion, short
+  // enough not to feel laggy once the sheet is actually well-framed.
+  static const _readyStreakNeeded = 3;
 
   List<_RosterEntry> _roster = [];
   _RosterEntry? _selectedStudent;
@@ -120,24 +178,152 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
       // settle delay in _captureAndScan for the per-shot version of this.
       await _cameraController!.setFocusMode(FocusMode.auto);
       await _cameraController!.setExposureMode(ExposureMode.auto);
+      _startFramingStream();
     });
     if (mounted) setState(() {});
   }
 
+  void _startFramingStream() {
+    if (_cameraController == null || _streaming) return;
+    _streaming = true;
+    _cameraController!.startImageStream(_onCameraFrame);
+  }
+
+  Future<void> _stopFramingStream() async {
+    if (_cameraController == null || !_streaming) return;
+    _streaming = false;
+    try {
+      await _cameraController!.stopImageStream();
+    } catch (_) {
+      // Already stopped/disposed -- nothing to clean up.
+    }
+  }
+
+  /// Called on (up to) every live preview frame -- throttled hard, since
+  /// we only need a handful of checks per second, not every frame, and
+  /// each check is a real (if cheap) native call.
+  void _onCameraFrame(CameraImage image) {
+    if (_busy || _autoCapturing || _capturing || _checkingFrame) return;
+    final now = DateTime.now();
+    if (_lastFrameCheckAt != null &&
+        now.difference(_lastFrameCheckAt!) < _frameCheckInterval) {
+      return;
+    }
+    _lastFrameCheckAt = now;
+    _checkingFrame = true;
+
+    // planes[0].bytes is already a complete JPEG-encoded frame -- the
+    // controller below is configured with ImageFormatGroup.jpeg, so no
+    // manual YUV conversion is needed here or on the native side.
+    final bytes = image.planes.first.bytes;
+    _scanner
+        .checkFraming(bytes)
+        .then((check) {
+          _checkingFrame = false;
+          if (!mounted || check == null) return;
+          setState(() {
+            _lastFraming = check;
+            _readyStreak = check.ready ? _readyStreak + 1 : 0;
+          });
+          if (_readyStreak >= _readyStreakNeeded &&
+              !_autoCapturing &&
+              !_capturing &&
+              !_busy) {
+            _triggerAutoCapture();
+          }
+        })
+        .catchError((_) {
+          _checkingFrame = false;
+        });
+  }
+
+  Future<void> _triggerAutoCapture() async {
+    _autoCapturing = true;
+    await _stopFramingStream();
+    await _captureAndScan();
+    _autoCapturing = false;
+    _readyStreak = 0;
+    if (mounted) setState(() => _lastFraming = null);
+  }
+
+  /// Maps [framing]'s corner points -- given in the pixel space of the
+  /// analyzed (normalized) frame -- onto [displaySize] (the actual
+  /// rendered size of the camera preview area), so the on-screen quad
+  /// tracks the physical sheet instead of sitting in a fixed spot.
+  ///
+  /// Two things this has to account for:
+  /// 1. CameraPreview here sits inside a Stack(fit: StackFit.expand),
+  ///    which forces it to fill the available area rather than preserving
+  ///    its natural aspect ratio -- i.e. the texture is already stretched
+  ///    non-uniformly to fit. Scaling each axis independently by
+  ///    (displaySize / frameSize) matches that same stretch, rather than
+  ///    trying to preserve aspect ratio ourselves and ending up off.
+  /// 2. Raw checkFraming() frames come straight off the image stream in
+  ///    the sensor's native orientation, NOT already rotated for display
+  ///    the way CameraPreview's texture is -- so the same
+  ///    sensorOrientation compensation CameraPreview applies internally
+  ///    has to be applied here too, or the quad will appear rotated
+  ///    relative to what the user actually sees. This is the standard
+  ///    90/180/270 cases; verify against the actual test device (back
+  ///    camera sensorOrientation is usually 90 on Android, but isn't
+  ///    guaranteed across OEMs).
+  List<Offset>? _mappedQuad(FramingCheck? framing, Size displaySize) {
+    final corners = framing?.corners;
+    if (framing == null ||
+        corners == null ||
+        corners.length != 8 ||
+        framing.frameWidth == 0 ||
+        framing.frameHeight == 0 ||
+        displaySize.width == 0 ||
+        displaySize.height == 0) {
+      return null;
+    }
+    final fw = framing.frameWidth.toDouble();
+    final fh = framing.frameHeight.toDouble();
+    final sensorOrientation =
+        _cameraController?.description.sensorOrientation ?? 0;
+
+    final points = <Offset>[];
+    for (var i = 0; i < 8; i += 2) {
+      final nx = corners[i] / fw;
+      final ny = corners[i + 1] / fh;
+      double rx, ry;
+      switch (sensorOrientation) {
+        case 90:
+          rx = ny;
+          ry = 1 - nx;
+        case 180:
+          rx = 1 - nx;
+          ry = 1 - ny;
+        case 270:
+          rx = 1 - ny;
+          ry = nx;
+        default:
+          rx = nx;
+          ry = ny;
+      }
+      points.add(Offset(rx * displaySize.width, ry * displaySize.height));
+    }
+    return points;
+  }
+
   @override
   void dispose() {
+    _streaming = false;
+    _cameraController?.stopImageStream().catchError((_) {});
     _cameraController?.dispose();
     super.dispose();
   }
 
   Future<void> _captureAndScan() async {
-    if (_cameraController == null || _busy) return;
+    if (_cameraController == null || _busy || _capturing) return;
     if (widget.sheet.sectionId != null && _selectedStudent == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Select a student before scanning.')),
       );
       return;
     }
+    _capturing = true;
 
     XFile? shot;
     try {
@@ -186,6 +372,8 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
           context,
         ).showSnackBar(SnackBar(content: Text('Scan failed: $e')));
       }
+    } finally {
+      _capturing = false;
     }
   }
 
@@ -327,6 +515,7 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
       _pendingDetails = null;
       _saved = false;
     });
+    _startFramingStream();
   }
 
   void _scanNext() {
@@ -338,6 +527,7 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
       _saved = false;
       _selectedStudent = null;
     });
+    _startFramingStream();
   }
 
   @override
@@ -381,41 +571,118 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
                         child: CircularProgressIndicator(color: _Brand.teal),
                       );
                     }
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        CameraPreview(_cameraController!),
-                        // Framing guide: real answer sheets should fill the
-                        // frame with all four corner markers visible.
-                        Center(
-                          child: FractionallySizedBox(
-                            widthFactor: 0.85,
-                            heightFactor: 0.85,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: Colors.white54,
-                                  width: 2,
+                    final framing = _lastFraming;
+                    final ready = framing?.ready ?? false;
+                    final boxColor = _autoCapturing
+                        ? _Brand.teal
+                        : ready
+                        ? _Brand.teal
+                        : framing == null
+                        ? Colors.white54
+                        : const Color(0xFFE0A030); // amber: getting closer
+
+                    return LayoutBuilder(
+                      builder: (context, constraints) {
+                        final displaySize = constraints.biggest;
+                        final quad = _mappedQuad(framing, displaySize);
+
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            CameraPreview(_cameraController!),
+                            // Framing guide: tracks the actual detected
+                            // sheet corners once found (see _mappedQuad
+                            // above), so a tilted/skewed sheet still gets
+                            // outlined correctly instead of needing to sit
+                            // inside a fixed rectangle. Falls back to a
+                            // hint box until the first corners are
+                            // detected -- made deliberately high-contrast
+                            // (thick stroke, near-opaque, colored by the
+                            // same brightness/sharpness signal the message
+                            // text uses) rather than a faint static line,
+                            // since a barely-visible fallback is easy to
+                            // mistake for "there's no tracking at all" when
+                            // corners just haven't been found yet.
+                            if (quad != null)
+                              CustomPaint(
+                                painter: _QuadPainter(
+                                  points: quad,
+                                  color: boxColor,
+                                  strokeWidth: ready ? 3.5 : 2.5,
                                 ),
-                                borderRadius: BorderRadius.circular(8),
+                              )
+                            else
+                              Center(
+                                child: FractionallySizedBox(
+                                  widthFactor: 0.85,
+                                  heightFactor: 0.85,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      border: Border.all(
+                                        color: boxColor,
+                                        width: 3,
+                                      ),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            Positioned(
+                              top: 12,
+                              left: 24,
+                              right: 24,
+                              child: Column(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      // Solid-ish dark scrim behind the text
+                                      // so it stays legible over any camera
+                                      // content, not just a dark background.
+                                      color: Colors.black.withOpacity(0.55),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Text(
+                                      _autoCapturing
+                                          ? 'Capturing…'
+                                          : framing == null
+                                          ? 'Fit the sheet inside the frame — all 4 corner markers visible'
+                                          : framing.message,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: ready
+                                            ? _Brand.teal
+                                            : Colors.white,
+                                        fontSize: 13,
+                                        fontWeight: ready
+                                            ? FontWeight.w700
+                                            : FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  if (!_autoCapturing &&
+                                      _readyStreak > 0 &&
+                                      _readyStreak < _readyStreakNeeded) ...[
+                                    const SizedBox(height: 6),
+                                    SizedBox(
+                                      width: 120,
+                                      child: LinearProgressIndicator(
+                                        value:
+                                            _readyStreak / _readyStreakNeeded,
+                                        color: _Brand.teal,
+                                        backgroundColor: Colors.white24,
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
-                          ),
-                        ),
-                        const Positioned(
-                          top: 12,
-                          left: 0,
-                          right: 0,
-                          child: Text(
-                            'Fit the sheet inside the frame — all 4 corner markers visible',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ],
+                          ],
+                        );
+                      },
                     );
                   },
                 ),
@@ -490,6 +757,16 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
             child: ListView(
               padding: const EdgeInsets.all(20),
               children: [
+                if (outcome.warpedImageJpeg != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.memory(
+                      outcome.warpedImageJpeg!,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 if (_selectedStudent != null)
                   Text(
                     _selectedStudent!.name,
