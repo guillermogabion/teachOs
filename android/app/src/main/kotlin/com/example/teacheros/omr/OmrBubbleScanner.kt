@@ -1,33 +1,9 @@
 // android/app/src/main/kotlin/com/example/teacheros/omr/OmrBubbleScanner.kt
-//
-// Kotlin port of the OpenCV bubble-sheet pipeline previously implemented in
-// Dart against opencv_dart (bubble_scanner_service.dart) and, before that,
-// validated in the Python prototype (bubble_sheet_scanner.py). Same
-// corner-marker design, same rotation-invariant squareness check, same
-// post-warp sliver crop, and the same column-alignment filter that keeps a
-// stray digit/letter from taking out an entire question row.
-//
-// Runs on the official OpenCV Android SDK (Maven Central artifact
-// org.opencv:opencv), not opencv_dart -- see SETUP_NOTES.md for the Gradle
-// dependency.
-//
-// Tuned against 900x1500-1700px source images (same scale as the earlier
-// prototypes). scan() normalizes every incoming photo to that same width
-// before doing anything else (see normalizeScale) -- without that step,
-// devices whose camera captures at a different resolution than the
-// prototype silently push contour areas outside MARKER_MIN/MAX_AREA and
-// MIN/MAX_BUBBLE_AREA, and corner detection fails regardless of how well
-// the sheet was printed.
-//
-// The printed answer sheet's corner markers (see answer_sheet_pdf_service.dart)
-// must be physically large enough that, once a photo of it is normalized to
-// NORMALIZE_TARGET_WIDTH, their contour area still lands inside
-// [MARKER_MIN_AREA, MARKER_MAX_AREA]. As of this version that's ~25mm
-// (71pt) squares -- if either side of that relationship changes, the other
-// needs to change with it.
+
 package com.example.teacheros.omr
 
 import android.content.Context
+import android.media.ExifInterface
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
@@ -49,22 +25,8 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/**
- * [context], if provided, is used to load bubble_classifier.tflite (see
- * train_bubble_classifier.py) as an optional CNN tie-breaker for questions
- * the classical fill-ratio scoring can't confidently call -- see
- * resolveQuestion()'s "low" confidence branch below. Pass null (the
- * default) to run with the classical pipeline only, e.g. if the model
- * asset isn't bundled yet.
- */
 class OmrBubbleScanner(context: Context? = null) {
 
-    // Loaded once and reused for the life of this scanner instance (which
-    // itself lives for the life of the app process -- see
-    // OmrMethodChannelHandler). If the asset is missing or fails to load
-    // for any reason, this is simply null and resolveQuestion() falls back
-    // to exactly its previous behavior -- a missing/broken model is not a
-    // scan failure, just a lost tie-breaker.
     private val cnnClassifier: BubbleCnnClassifier? by lazy {
         context?.let { ctx ->
             runCatching { BubbleCnnClassifier(ctx.applicationContext) }
@@ -80,44 +42,35 @@ class OmrBubbleScanner(context: Context? = null) {
         private const val FILL_THRESHOLD = 0.35
         private const val CONFIDENCE_GAP = 0.15
 
-        // Tuned for a printed marker side of ~71pt (~25mm) -- see the
-        // _markerSize constant in answer_sheet_pdf_service.dart, which MUST
-        // stay matched to this. Widened from the original [4500, 15000]
-        // window to give more slack for how far/close a teacher happens to
-        // hold the phone above the sheet -- normalizeScale() only fixes the
-        // photo's pixel *resolution*, not how much of the frame the sheet
-        // fills, so some real-world variance here is expected even with a
-        // correctly-sized printed marker.
-        private const val MARKER_MIN_AREA = 3000.0
-        private const val MARKER_MAX_AREA = 20000.0
-        // Widened from 0.8 -- a crease or a dirt-shadow eating into part
-        // of a marker's square reduces its filled area a bit without it
-        // stopping being recognizably a marker.
-        private const val MARKER_MIN_EXTENT = 0.75
+        // The paper itself -- not the printed corner squares -- is now the
+        // basis for locating the sheet in the photo. The squares stay on
+        // the PDF purely as a visual framing guide for the person taking
+        // the photo; they're never read by OpenCV. Detecting the actual
+        // page edge is more robust than depending on the markers coming
+        // out a specific size/shape/darkness in a given photo.
+        private const val MIN_PAPER_AREA_RATIO = 0.15
+        private const val MAX_SIDE_RATIO = 1.5
 
-        /** Every fixed-pixel threshold above was tuned at this scale. See
-         * normalizeScale(). */
+        // Once the page is warped flat, the actual answer content is
+        // inset from the physical page edge by a fixed, known fraction of
+        // the page -- AnswerSheetPdfService reserves this band for the
+        // corner-marker guides, header fields, and instructions (see its
+        // _verticalClearance / _horizontalClearance, defined in points
+        // against an A4 page: 595 x 842 pt). Expressing that inset as a
+        // fraction of the page means the crop is exact regardless of the
+        // pixel size the detected page quad happens to warp to. MUST stay
+        // in lock-step with AnswerSheetPdfService's _markerInset/_markerSize
+        // constants.
+        private const val HORIZONTAL_CLEARANCE_FRACTION = 36.0 / 595.0
+        private const val VERTICAL_CLEARANCE_FRACTION = 91.0 / 842.0
+
         private const val NORMALIZE_TARGET_WIDTH = 900.0
 
-        // ── checkFraming() thresholds ──────────────────────────────────
-        // Starting values, not yet validated against real device frames
-        // the way the detection thresholds above were -- this is the
-        // first thing to adjust if the live guide box reads "ready" on
-        // frames that then fail a real scan(), or never reads "ready" on
-        // frames that would have scanned fine.
-        //
-        // Variance of the Laplacian as a blur proxy: a sharp image has
-        // lots of high-frequency edge content (large variance in the
-        // second derivative); a blurry/motion-smeared one is locally flat
-        // almost everywhere (low variance). Standard cheap technique, not
-        // OMR-specific.
         private const val MIN_FRAMING_SHARPNESS = 60.0
         private const val MIN_FRAMING_BRIGHTNESS = 50.0
         private const val MAX_FRAMING_BRIGHTNESS = 215.0
     }
 
-    /** Thrown only for genuine failures (undecodable file, etc.) -- "no
-     * bubbles found" is NOT one of these, it's a normal [ScanOutcome]. */
     class ImageDecodeException(message: String) : Exception(message)
 
     data class Box(val x: Int, val y: Int, val w: Int, val h: Int) {
@@ -128,7 +81,6 @@ class OmrBubbleScanner(context: Context? = null) {
     data class DetectedAnswer(
         val questionNumber: Int,
         val answer: String?,
-        /** "high" | "low" | "blank" -- mirrors ScanConfidence.dbValue on the Dart side. */
         val confidence: String,
         val fillRatios: List<Double>,
     ) {
@@ -144,13 +96,6 @@ class OmrBubbleScanner(context: Context? = null) {
         val answers: List<DetectedAnswer>,
         val needsReview: Boolean,
         val warning: String?,
-        /** JPEG bytes of the flattened (perspective-corrected, corner-
-         * cropped) sheet -- the same `warped` Mat the rest of scan() reads
-         * bubbles from, just re-encoded for display. Lets the review
-         * screen show the teacher exactly what got scanned (bubbles
-         * visible, sheet squared-up) rather than the original tilted
-         * photo. Null only if encoding itself fails -- never withheld just
-         * because bubble detection also failed. */
         val warpedImageJpeg: ByteArray?,
     ) {
         fun toMap(): Map<String, Any?> = mapOf(
@@ -161,25 +106,12 @@ class OmrBubbleScanner(context: Context? = null) {
         )
     }
 
-    /** Result of [checkFraming] -- a cheap "would a real scan() probably
-     * work on this frame?" check meant to run continuously off live
-     * camera preview frames, NOT a scan result itself. */
     data class FramingCheck(
         val ready: Boolean,
         val cornersFound: Boolean,
         val sharpness: Double,
         val brightness: Double,
-        /** Human-readable, e.g. "Align all 4 corner markers; Hold steady"
-         * -- shown directly in the live guide-box UI. */
         val message: String,
-        /** [tl.x, tl.y, tr.x, tr.y, br.x, br.y, bl.x, bl.y] of the four
-         * detected corner markers, in the pixel space of the analyzed
-         * (normalized) frame -- i.e. [0, frameWidth] x [0, frameHeight],
-         * NOT the original camera-sensor resolution. Null if fewer than
-         * four markers were found this frame. The Flutter side maps these
-         * onto the live preview using frameWidth/frameHeight below, so the
-         * on-screen quad tracks the actual sheet instead of sitting in a
-         * fixed spot. */
         val corners: List<Double>?,
         val frameWidth: Int,
         val frameHeight: Int,
@@ -196,31 +128,30 @@ class OmrBubbleScanner(context: Context? = null) {
         )
     }
 
-    /**
-     * Scans the image at [imagePath] against a [numQuestions]-question key
-     * using [choiceLabels] (e.g. ["A","B","C","D"]). Does NOT touch the
-     * file on disk -- deletion is the Dart side's responsibility
-     * (BubbleScannerService.scanAndDelete), same as before.
-     */
     fun scan(imagePath: String, numQuestions: Int, choiceLabels: List<String>): ScanOutcome {
-        val original = Imgcodecs.imread(imagePath)
+        var original = Imgcodecs.imread(imagePath)
         if (original.empty()) {
             throw ImageDecodeException("Could not decode image at $imagePath")
         }
 
-        // Normalize to the scale every threshold in this class was tuned
-        // against. Without this, a phone whose camera captures at, say,
-        // 3000x4000 (common for ResolutionPreset.high and up) will produce
-        // marker/bubble contour areas many times larger than
-        // MARKER_MAX_AREA / MAX_BUBBLE_AREA, and corner detection fails
-        // silently -- independent of how the sheet itself was printed.
+        // FIX: Extract EXIF rotation natively. Without this, OpenCV reads portrait 
+        // photos sideways, which completely breaks the orderPoints math and squishes the sheet.
+        val exif = ExifInterface(imagePath)
+        val orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        val rotated = Mat()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> Core.rotate(original, rotated, Core.ROTATE_90_CLOCKWISE)
+            ExifInterface.ORIENTATION_ROTATE_180 -> Core.rotate(original, rotated, Core.ROTATE_180)
+            ExifInterface.ORIENTATION_ROTATE_270 -> Core.rotate(original, rotated, Core.ROTATE_90_COUNTERCLOCKWISE)
+            else -> original.copyTo(rotated)
+        }
+        original.release()
+        original = rotated
+
         val image = normalizeScale(original, NORMALIZE_TARGET_WIDTH)
         if (image !== original) original.release()
 
         val warped = detectAndWarpPaper(image)
-        // Encode now, immediately after the warp -- `warped` is released in
-        // this function's own `finally` block below regardless of outcome,
-        // so this is the only safe window to grab bytes for display.
         val warpedImageJpeg: ByteArray? = runCatching {
             val buf = MatOfByte()
             Imgcodecs.imencode(".jpg", warped, buf)
@@ -228,6 +159,7 @@ class OmrBubbleScanner(context: Context? = null) {
             buf.release()
             bytes
         }.getOrNull()
+        
         val grayRaw = Mat()
         Imgproc.cvtColor(warped, grayRaw, Imgproc.COLOR_BGR2GRAY)
         val gray = enhanceContrast(grayRaw)
@@ -244,28 +176,7 @@ class OmrBubbleScanner(context: Context? = null) {
                 )
             }
 
-            // filterByColumnAlignment()/groupIntoRows() only ever look at
-            // ONE physical column of questions -- groupIntoRows() clusters
-            // purely by Y-position, so on a sheet with more than one
-            // physical page-column (see expectedLayoutColumns() /
-            // _bubbleGrid() in answer_sheet_pdf_service.dart), question 1
-            // (top of column 1) and e.g. question 19 (top of column 2)
-            // sit at the SAME height but different X -- groupIntoRows()
-            // would merge both questions' bubbles into one 8-box "row,"
-            // which the `size == choiceLabels.size` filter below then
-            // silently discards entirely, losing both questions. Below
-            // ~18 questions this never came up because the PDF only ever
-            // used one physical column at that size; it starts biting
-            // exactly once a sheet needs a second column.
             val layoutColumns = expectedLayoutColumns(numQuestions)
-            // Keep the pre-size-filter rows too (allRowsDiag) purely for
-            // diagnostics -- when cleanRows comes back short (or empty),
-            // the *sizes* of the rows that got discarded tell us whether
-            // filterByColumnAlignment is dropping real bubbles (rows come
-            // out smaller than choiceLabels.size) or groupIntoRows is
-            // merging distinct rows together (rows come out larger).
-            // Without this we're guessing at which stage is actually
-            // broken.
             val allRowsDiag = mutableListOf<List<Box>>()
             val cleanRows: List<List<Box>> = if (layoutColumns <= 1) {
                 val filtered = filterByColumnAlignment(bubbles, choiceLabels.size)
@@ -286,15 +197,8 @@ class OmrBubbleScanner(context: Context? = null) {
             var needsReview = false
             if (cleanRows.size != numQuestions) {
                 needsReview = true
-                val sizeHistogram = allRowsDiag.map { it.size }
-                    .groupingBy { it }.eachCount()
-                    .toSortedMap()
-                    .entries.joinToString(", ") { "${it.value}x${it.key}" }
                 warning = "Detected ${cleanRows.size} answer rows but the key has " +
-                    "$numQuestions questions. [diag: ${bubbles.size} raw bubbles, " +
-                    "${allRowsDiag.size} rows formed, sizes(count x size)=[$sizeHistogram], " +
-                    "expected size=${choiceLabels.size}, layoutColumns=$layoutColumns] " +
-                    "Retake the photo (flatter angle, better lighting) or review manually."
+                    "$numQuestions questions. Retake the photo (flatter angle, better lighting)."
             }
 
             val answers = mutableListOf<DetectedAnswer>()
@@ -317,41 +221,31 @@ class OmrBubbleScanner(context: Context? = null) {
         }
     }
 
-    /**
-     * Cheap, fast "is this frame worth a real scan?" check for driving a
-     * live camera guide box + auto-capture, called many times per second
-     * off live preview frames -- NOT the full scan() pipeline. Reuses
-     * detectCornerMarkers() (the same corner-marker logic scan() itself
-     * relies on -- if this says corners are found, scan()'s own paper-warp
-     * step will find the same thing) but never runs bubble detection,
-     * contrast enhancement, or row/column grouping, since none of that is
-     * needed just to know "is the sheet framed, sharp, and lit enough."
-     *
-     * [jpegBytes] comes straight from the `camera` plugin's
-     * startImageStream() -- the controller in scan_sheet_screen.dart is
-     * configured with ImageFormatGroup.jpeg, so each streamed frame
-     * arrives already JPEG-encoded (planes[0].bytes) and can be decoded
-     * directly here with no manual YUV->RGB conversion on either side.
-     */
-    fun checkFraming(jpegBytes: ByteArray): FramingCheck {
-        val encoded = MatOfByte(*jpegBytes)
-        val original = Imgcodecs.imdecode(encoded, Imgcodecs.IMREAD_COLOR)
-        encoded.release()
-        if (original.empty()) {
+    // FIX: Bypasses JPEG decoding completely. Takes the raw grayscale Y-plane from Flutter.
+    fun checkFraming(yPlaneBytes: ByteArray, width: Int, height: Int, bytesPerRow: Int): FramingCheck {
+        if (yPlaneBytes.isEmpty() || width == 0 || height == 0) {
             return FramingCheck(
                 ready = false, cornersFound = false, sharpness = 0.0, brightness = 0.0,
-                message = "Camera frame unreadable.", corners = null,
+                message = "Camera frame empty.", corners = null,
                 frameWidth = 0, frameHeight = 0,
             )
         }
 
-        val image = normalizeScale(original, NORMALIZE_TARGET_WIDTH)
-        if (image !== original) original.release()
-        val frameWidth = image.cols()
-        val frameHeight = image.rows()
+        // Construct a grayscale Mat directly from the Y-plane array
+        val grayRaw = Mat(height, bytesPerRow, CvType.CV_8UC1)
+        grayRaw.put(0, 0, yPlaneBytes)
+        val originalGray = if (bytesPerRow > width) {
+            Mat(grayRaw, Rect(0, 0, width, height)).clone()
+        } else {
+            grayRaw.clone()
+        }
+        grayRaw.release()
 
-        val gray = Mat()
-        Imgproc.cvtColor(image, gray, Imgproc.COLOR_BGR2GRAY)
+        val gray = normalizeScale(originalGray, NORMALIZE_TARGET_WIDTH)
+        if (gray !== originalGray) originalGray.release()
+
+        val frameWidth = gray.cols()
+        val frameHeight = gray.rows()
 
         val brightness = Core.mean(gray).`val`[0]
 
@@ -361,27 +255,24 @@ class OmrBubbleScanner(context: Context? = null) {
         val stddev = MatOfDouble()
         Core.meanStdDev(lap, mean, stddev)
         val stdDevVal = stddev.toArray().getOrElse(0) { 0.0 }
-        val sharpness = stdDevVal * stdDevVal // variance of the Laplacian
+        val sharpness = stdDevVal * stdDevVal
         lap.release(); mean.release(); stddev.release()
 
-        // Reject on brightness first: Laplacian variance on a too-dark or
-        // blown-out frame is meaningless noise, not a real sharpness
-        // signal, so a bad exposure shouldn't get to "sharp enough" at all.
-        val markerResult = if (brightness in MIN_FRAMING_BRIGHTNESS..MAX_FRAMING_BRIGHTNESS) {
-            detectCornerMarkers(image, lenient = true)
+        val quad = if (brightness in MIN_FRAMING_BRIGHTNESS..MAX_FRAMING_BRIGHTNESS) {
+            // Because we pass a 1-channel Mat directly now, detectPaperContour natively supports it.
+            detectPaperContour(gray)
         } else {
             null
         }
-        val corners = markerResult?.first?.flatMap { listOf(it.x, it.y) }
+        val corners = quad?.flatMap { listOf(it.x, it.y) }
         val cornersFound = corners != null
 
-        image.release()
         gray.release()
 
         val reasons = mutableListOf<String>()
         if (brightness < MIN_FRAMING_BRIGHTNESS) reasons.add("Too dark")
         if (brightness > MAX_FRAMING_BRIGHTNESS) reasons.add("Too bright / glare")
-        if (reasons.isEmpty() && !cornersFound) reasons.add("Align all 4 corner markers")
+        if (reasons.isEmpty() && !cornersFound) reasons.add("Fit the whole sheet in frame")
         if (reasons.isEmpty() && sharpness < MIN_FRAMING_SHARPNESS) reasons.add("Hold steady")
 
         return FramingCheck(
@@ -396,10 +287,6 @@ class OmrBubbleScanner(context: Context? = null) {
         )
     }
 
-    /** Downscales [src] so its width is [targetWidth], preserving aspect
-     * ratio -- a no-op if the image is already at or below that width.
-     * Returns [src] itself in that no-op case (caller checks reference
-     * equality before releasing). */
     private fun normalizeScale(src: Mat, targetWidth: Double): Mat {
         if (src.cols() <= targetWidth) return src
         val scale = targetWidth / src.cols()
@@ -408,25 +295,17 @@ class OmrBubbleScanner(context: Context? = null) {
         return resized
     }
 
-    // ── Perspective correction via corner markers ─────────────────────────
-
     private fun detectAndWarpPaper(image: Mat): Mat {
-        val markerResult = detectCornerMarkers(image)
-        if (markerResult != null) {
-            val (points, avgMarkerSize) = markerResult
-            var warped = fourPointTransform(image, points)
+        val quad = detectPaperContour(image)
+        if (quad != null) {
+            var warped = fourPointTransform(image, quad)
 
-            // Roughly half of each marker is still physically inside the
-            // warped image at its four corners (the warp maps marker
-            // CENTERS to output corners). Crop that sliver off -- otherwise
-            // it gets picked up as a fake bubble and corrupts row
-            // grouping. See the original Python prototype for the initial
-            // diagnosis of this failure mode.
-            val margin = (avgMarkerSize * 0.65).roundToInt()
-            val h = warped.rows()
             val w = warped.cols()
-            if (margin > 0 && 2 * margin < min(h, w)) {
-                val roi = Rect(margin, margin, w - 2 * margin, h - 2 * margin)
+            val h = warped.rows()
+            val marginX = (w * HORIZONTAL_CLEARANCE_FRACTION).roundToInt()
+            val marginY = (h * VERTICAL_CLEARANCE_FRACTION).roundToInt()
+            if (marginX > 0 && marginY > 0 && 2 * marginX < w && 2 * marginY < h) {
+                val roi = Rect(marginX, marginY, w - 2 * marginX, h - 2 * marginY)
                 val cropped = Mat(warped, roi).clone()
                 warped.release()
                 warped = cropped
@@ -434,171 +313,133 @@ class OmrBubbleScanner(context: Context? = null) {
             return warped
         }
 
-        // Fallback: generic Canny-edge paper-outline detection. Meaningfully
-        // less reliable under rotation/lighting than the marker path -- if
-        // this path triggers often in practice, the printed markers
-        // probably aren't dark/solid enough, or the photo is taken in poor
-        // light.
+        // No confident page-edge quad at all -- e.g. the background is
+        // nearly the same brightness as the page, or the page doesn't have
+        // clean edges in frame. Scan the un-warped image as a last resort
+        // rather than fail outright; findBubbleContours()'s row/column
+        // checks downstream will still catch a badly-skewed result and
+        // flag it for review instead of silently returning wrong answers.
+        return image
+    }
+
+    /**
+     * Locates the sheet's own physical page edge in [image] and returns its
+     * four corners, ordered arbitrarily (fourPointTransform re-orders them).
+     * Returns null if no quadrilateral can be found with reasonable
+     * confidence. Tries brightness segmentation first (the page is almost
+     * always the brightest, largest object in a classroom photo), then
+     * falls back to edge-based segmentation, which doesn't depend on the
+     * page/background brightness separating cleanly (e.g. a white desk, or
+     * heavy shadow across part of the page).
+     */
+    private fun detectPaperContour(image: Mat): List<Point>? {
+        findPageQuadByBrightness(image)?.let { return it }
+        return findPageQuadByEdges(image)
+    }
+
+    private fun findPageQuadByBrightness(image: Mat): List<Point>? {
         val grayRaw = Mat()
-        Imgproc.cvtColor(image, grayRaw, Imgproc.COLOR_BGR2GRAY)
+        if (image.channels() == 1) image.copyTo(grayRaw) else Imgproc.cvtColor(image, grayRaw, Imgproc.COLOR_BGR2GRAY)
         val gray = enhanceContrast(grayRaw)
         grayRaw.release()
+
+        val blurred = Mat()
+        Imgproc.GaussianBlur(gray, blurred, Size(5.0, 5.0), 0.0)
+
+        val thresh = Mat()
+        Imgproc.threshold(blurred, thresh, 0.0, 255.0, Imgproc.THRESH_BINARY + Imgproc.THRESH_OTSU)
+        val closeKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(9.0, 9.0))
+        Imgproc.morphologyEx(thresh, thresh, Imgproc.MORPH_CLOSE, closeKernel)
+        closeKernel.release()
+
+        val contours = mutableListOf<MatOfPoint>()
+        val hierarchy = Mat()
+        Imgproc.findContours(thresh, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE)
+        gray.release(); blurred.release(); thresh.release(); hierarchy.release()
+
+        return bestPageQuad(contours, image)
+    }
+
+    private fun findPageQuadByEdges(image: Mat): List<Point>? {
+        val grayRaw = Mat()
+        if (image.channels() == 1) image.copyTo(grayRaw) else Imgproc.cvtColor(image, grayRaw, Imgproc.COLOR_BGR2GRAY)
+        val gray = enhanceContrast(grayRaw)
+        grayRaw.release()
+
         val blurred = Mat()
         Imgproc.GaussianBlur(gray, blurred, Size(5.0, 5.0), 0.0)
         val edged = Mat()
         Imgproc.Canny(blurred, edged, 50.0, 150.0)
         val dilated = Mat()
-        val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(3.0, 3.0))
+        val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(5.0, 5.0))
         Imgproc.dilate(edged, dilated, kernel)
 
         val contours = mutableListOf<MatOfPoint>()
         val hierarchy = Mat()
-        Imgproc.findContours(
-            dilated, contours, hierarchy,
-            Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE,
-        )
-
+        Imgproc.findContours(dilated, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE)
         gray.release(); blurred.release(); edged.release(); dilated.release()
         kernel.release(); hierarchy.release()
 
-        val sorted = contours.sortedByDescending { Imgproc.contourArea(it) }
-        for (c in sorted.take(5)) {
-            val c2f = MatOfPoint2f(*c.toArray())
-            val peri = Imgproc.arcLength(c2f, true)
-            val approx = MatOfPoint2f()
-            Imgproc.approxPolyDP(c2f, approx, 0.02 * peri, true)
-            val approxPoints = approx.toArray()
-            if (approxPoints.size == 4) {
-                return fourPointTransform(image, approxPoints.toList())
-            }
-        }
-
-        return image // last resort: process the raw frame as-is
+        return bestPageQuad(contours, image)
     }
 
-    /** Returns (marker center points in tl/tr/br/bl order, average marker
-     * side length) or null if fewer than four solid, roughly-square
-     * candidates were found. */
-    /** [lenient] widens every tolerance below -- meant ONLY for
-     * checkFraming()'s live preview-frame check, never for the real
-     * scan() pipeline. Preview-stream frames are typically more
-     * compressed/lower quality than a full takePicture() capture, so the
-     * same thresholds that are appropriately strict for an actual saved
-     * scan can be too strict to ever succeed on a live frame -- which is
-     * exactly what an always-invisible tracking quad looks like from the
-     * UI side. Being wrong here costs nothing but firing auto-capture a
-     * touch earlier than ideal; the real scan() still re-applies its own
-     * strict, unmodified detection to whatever photo actually gets
-     * captured, so a slightly-too-eager live hint can't itself corrupt a
-     * saved result. */
-    private fun detectCornerMarkers(image: Mat, lenient: Boolean = false): Pair<List<Point>, Double>? {
-        val grayRaw = Mat()
-        Imgproc.cvtColor(image, grayRaw, Imgproc.COLOR_BGR2GRAY)
-        val gray = enhanceContrast(grayRaw)
-        grayRaw.release()
+    private fun bestPageQuad(contours: List<MatOfPoint>, image: Mat): List<Point>? {
+        val frameArea = image.rows().toDouble() * image.cols().toDouble()
+        val ranked = contours
+            .map { it to Imgproc.contourArea(it) }
+            .filter { (_, area) -> area >= frameArea * MIN_PAPER_AREA_RATIO }
+            .sortedByDescending { it.second }
 
-        val thresh = Mat()
-        Imgproc.threshold(
-            gray, thresh, 0.0, 255.0,
-            Imgproc.THRESH_BINARY_INV + Imgproc.THRESH_OTSU,
-        )
-
-        // Bridges a crease or a dirt/shadow patch that splits one marker's
-        // solid square into two disconnected blobs -- same idea as the
-        // bubble-level gap-closing in findBubbleContours, sized up since
-        // markers are physically much bigger (~71pt vs a ~16pt bubble).
-        val gapKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(5.0, 5.0))
-        Imgproc.morphologyEx(thresh, thresh, Imgproc.MORPH_CLOSE, gapKernel)
-        gapKernel.release()
-
-        val contours = mutableListOf<MatOfPoint>()
-        val hierarchy = Mat()
-        Imgproc.findContours(
-            thresh, contours, hierarchy,
-            Imgproc.RETR_LIST, Imgproc.CHAIN_APPROX_SIMPLE,
-        )
-        gray.release(); thresh.release(); hierarchy.release()
-
-        val minArea = if (lenient) MARKER_MIN_AREA * 0.4 else MARKER_MIN_AREA
-        val maxArea = if (lenient) MARKER_MAX_AREA * 1.5 else MARKER_MAX_AREA
-        val maxAspect = if (lenient) 1.8 else 1.5
-        val minExtent = if (lenient) MARKER_MIN_EXTENT * 0.85 else MARKER_MIN_EXTENT
-
-        data class Candidate(val cx: Double, val cy: Double, val side: Double)
-        val candidates = mutableListOf<Candidate>()
-
-        for (c in contours) {
-            val area = Imgproc.contourArea(c)
-            if (area < minArea || area > maxArea) continue
-
-            // Rotation-invariant squareness check via the minimum-area
-            // (rotated) rectangle, NOT the axis-aligned bounding box. A
-            // square marker photographed at even a few degrees of tilt has
-            // a wider axis-aligned bbox than it is tall, which would
-            // otherwise fail a naive aspect/extent check for the exact
-            // case markers exist to handle.
-            val c2f = MatOfPoint2f(*c.toArray())
-            val rotRect = Imgproc.minAreaRect(c2f)
-            val rw = rotRect.size.width
-            val rh = rotRect.size.height
-            if (rw <= 0 || rh <= 0) continue
-            val aspect = max(rw, rh) / min(rw, rh)
-            // Widened from 1.35 -- combined tilt + a slight crease/dirt
-            // shadow along one edge can foreshorten a square marker's
-            // rotated bounding box a bit more than tilt alone.
-            if (aspect > maxAspect) continue
-            val extent = area / (rw * rh)
-            if (extent < minExtent) continue
-
-            val peri = Imgproc.arcLength(c2f, true)
-            val approx = MatOfPoint2f()
-            Imgproc.approxPolyDP(c2f, approx, 0.04 * peri, true)
-            val approxCount = approx.toArray().size
-            // Widened upper bound from 6 -- a crease or dirt-shadow eating
-            // into one corner of the square can add an extra vertex or two
-            // to the polygon approximation without it stopping being
-            // recognizably a (distorted) square.
-            if (approxCount < 4 || approxCount > 8) continue
-
-            candidates.add(Candidate(rotRect.center.x, rotRect.center.y, (rw + rh) / 2.0))
+        for ((c, _) in ranked) {
+            val quad = quadFromContour(c) ?: continue
+            if (isPlausiblePageQuad(quad, image)) return quad
         }
+        return null
+    }
 
-        if (candidates.size < 4) return null
+    /** Reduces a contour to 4 corner points, or null if it doesn't look like one quadrilateral. */
+    private fun quadFromContour(c: MatOfPoint): List<Point>? {
+        val c2f = MatOfPoint2f(*c.toArray())
+        val peri = Imgproc.arcLength(c2f, true)
+        if (peri <= 0) return null
 
-        val h = image.rows().toDouble()
-        val w = image.cols().toDouble()
-        val corners = linkedMapOf(
-            "tl" to Pair(0.0, 0.0),
-            "tr" to Pair(w, 0.0),
-            "br" to Pair(w, h),
-            "bl" to Pair(0.0, h),
-        )
+        val approx = MatOfPoint2f()
+        Imgproc.approxPolyDP(c2f, approx, 0.02 * peri, true)
+        var points = approx.toArray().toList()
 
-        val picked = mutableMapOf<String, Candidate>()
-        for ((key, target) in corners) {
-            val (rx, ry) = target
-            picked[key] = candidates.minByOrNull { cand ->
-                (cand.cx - rx).pow(2) + (cand.cy - ry).pow(2)
-            }!!
+        // Rounded page corners, a slightly bent sheet, or JPEG noise can
+        // make approxPolyDP return more or fewer than 4 points even though
+        // the underlying shape is clearly rectangular. The rotated bounding
+        // box recovers a clean quad in that case instead of discarding an
+        // otherwise-good page detection.
+        if (points.size != 4) {
+            val rot = Imgproc.minAreaRect(c2f)
+            val boxPoints = MatOfPoint2f()
+            Imgproc.boxPoints(rot, boxPoints)
+            points = boxPoints.toArray().toList()
         }
+        return if (points.size == 4) points else null
+    }
 
-        val uniqueCenters = picked.values.map { "${it.cx},${it.cy}" }.toSet()
-        if (uniqueCenters.size < 4) return null // two corners grabbed the same marker
+    /** Rejects quads that are too skewed or run off-frame to plausibly be the photographed page. */
+    private fun isPlausiblePageQuad(pts: List<Point>, image: Mat): Boolean {
+        val (tl, tr, br, bl) = orderPoints(pts)
+        val topW = dist(tl, tr); val botW = dist(bl, br)
+        val leftH = dist(tl, bl); val rightH = dist(tr, br)
+        if (min(topW, botW) <= 0 || min(leftH, rightH) <= 0) return false
 
-        val points = listOf(
-            Point(picked["tl"]!!.cx, picked["tl"]!!.cy),
-            Point(picked["tr"]!!.cx, picked["tr"]!!.cy),
-            Point(picked["br"]!!.cx, picked["br"]!!.cy),
-            Point(picked["bl"]!!.cx, picked["bl"]!!.cy),
-        )
-        val avgSize = picked.values.map { it.side }.average()
-        return Pair(points, avgSize)
+        val widthRatio = max(topW, botW) / min(topW, botW)
+        val heightRatio = max(leftH, rightH) / min(leftH, rightH)
+        if (widthRatio > MAX_SIDE_RATIO || heightRatio > MAX_SIDE_RATIO) return false
+
+        val w = image.cols().toDouble(); val h = image.rows().toDouble()
+        for (p in listOf(tl, tr, br, bl)) {
+            if (p.x < 0 || p.y < 0 || p.x > w || p.y > h) return false
+        }
+        return true
     }
 
     private fun fourPointTransform(image: Mat, pts: List<Point>): Mat {
-        // pts already in tl/tr/br/bl order from detectCornerMarkers; the
-        // generic-fallback path passes an arbitrary quad, so order
-        // defensively.
         val (tl, tr, br, bl) = orderPoints(pts)
 
         val widthA = dist(br, bl); val widthB = dist(tr, tl)
@@ -634,24 +475,8 @@ class OmrBubbleScanner(context: Context? = null) {
     private fun dist(a: Point, b: Point): Double =
         sqrt((a.x - b.x).pow(2) + (a.y - b.y).pow(2))
 
-    // ── Bubble detection ───────────────────────────────────────────────────
-
     private fun findBubbleContours(gray: Mat): Pair<List<Box>, Mat> {
         val thresh = Mat()
-        // Global Otsu binarization assumes uniform lighting across the
-        // whole warped sheet. A phone held above a paper sheet very
-        // commonly casts a soft shadow gradient across the page (the
-        // phone itself, or the photographer's arm/head, blocking part of
-        // the light source), which makes one side of the page read darker
-        // than the other under a single global threshold -- producing
-        // exactly the "clearly filled but not detected" / "blank but
-        // reads as filled" errors that don't show up as marker or row
-        // detection failures, so they're easy to miss when debugging.
-        // Adaptive thresholding computes a local threshold per
-        // neighborhood instead, which tolerates that kind of gradient far
-        // better. blockSize scales with image width so it stays a
-        // sensible neighborhood size regardless of exact warp dimensions;
-        // it must be odd and >1.
         val blockSize = (gray.cols() / 12).let { if (it % 2 == 0) it + 1 else it }
             .coerceAtLeast(15)
         Imgproc.adaptiveThreshold(
@@ -660,15 +485,6 @@ class OmrBubbleScanner(context: Context? = null) {
             blockSize, 10.0,
         )
 
-        // Small morphological close -- same purpose as the marker-level
-        // gap-closing in detectCornerMarkers, sized way down: a crease or
-        // a dirt/shadow patch can split a single bubble's own outline
-        // into two disconnected arcs just as easily as it can a corner
-        // marker's. Kept small on purpose -- a kernel much bigger than
-        // this risks bridging the actual gap between two adjacent
-        // answer-choice bubbles (they sit roughly half a bubble-width
-        // apart -- see _choiceGap in answer_sheet_pdf_service.dart),
-        // which would merge two real, distinct bubbles into one blob.
         val gapKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(3.0, 3.0))
         Imgproc.morphologyEx(thresh, thresh, Imgproc.MORPH_CLOSE, gapKernel)
         gapKernel.release()
@@ -693,20 +509,11 @@ class OmrBubbleScanner(context: Context? = null) {
 
             val rect = Imgproc.boundingRect(c)
             val aspect = rect.width / rect.height.toDouble()
-            // Widened from 0.7-1.3 -- a crumple or slight residual tilt
-            // can foreshorten an individual bubble's outline into a mild
-            // ellipse, same reasoning as MIN_CIRCULARITY above.
             if (aspect < 0.65 || aspect > 1.4) continue
 
             boxes.add(Box(rect.x, rect.y, rect.width, rect.height))
         }
 
-        // thresh is returned (not released here) so the caller's `finally`
-        // block can release it -- it's not used for anything past this
-        // function anymore. Fill-ratio scoring uses its own fresh,
-        // per-bubble threshold instead (see bubbleFillRatio()); reusing
-        // this shared, page-wide one for scoring was a real bug, not a
-        // style choice -- see bubbleFillRatio()'s comment for why.
         return Pair(deduplicateBubbles(boxes), thresh)
     }
 
@@ -725,12 +532,6 @@ class OmrBubbleScanner(context: Context? = null) {
         return kept
     }
 
-    /** Keeps only bubbles that fall in one of [nColumns] real answer
-     * columns. Drops stray circular glyphs (question numbers, header
-     * letters) that land at the same row-height as real bubbles --
-     * without this, one misplaced digit merges into a row and gets the
-     * whole row (including its genuine, correctly-marked bubbles)
-     * discarded downstream. */
     private fun filterByColumnAlignment(boxes: List<Box>, nColumns: Int): List<Box> {
         if (boxes.size <= nColumns) return boxes
 
@@ -739,13 +540,6 @@ class OmrBubbleScanner(context: Context? = null) {
 
         val clusters = mutableListOf(mutableListOf(centers.first()))
         for (c in centers.drop(1)) {
-            // Widened from 0.5x -- same non-planar-warping reasoning as
-            // groupIntoRows' rowGapRatio, applied to horizontal alignment
-            // instead. Stays under the ~1.5x (bubble-width + choice-gap)/
-            // bubble-width ratio the printed layout guarantees between
-            // distinct answer choices (see _choiceGap in
-            // answer_sheet_pdf_service.dart), so real choices still can't
-            // merge under normal printing.
             if (c - clusters.last().last() <= avgW * 0.6) {
                 clusters.last().add(c)
             } else {
@@ -768,28 +562,6 @@ class OmrBubbleScanner(context: Context? = null) {
         return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2.0
     }
 
-    /** Boosts LOCAL contrast via CLAHE before any thresholding step. This
-     * one change is what makes tilt, dirt, and low light all more
-     * tolerable at once, because they all show up as the same underlying
-     * problem: uneven local contrast rather than a single, uniform
-     * brightness level across the page. A tilted sheet catches light
-     * unevenly across its surface; a smudge or dirt spot is a small,
-     * local darkening that isn't ink; a dim room lowers contrast
-     * everywhere and unevenly. A single global threshold (or even one
-     * global contrast stretch) can't adapt to any of that -- CLAHE
-     * computes the adjustment per tile instead.
-     *
-     * The mild blur first matters specifically for low light and for
-     * dirt: a phone camera forced to a higher ISO in a dim room produces
-     * visibly more sensor grain, and a dust speck or paper-fiber texture
-     * is itself a small amount of noise -- CLAHE's local contrast boost
-     * would otherwise amplify either right along with real edges. A 3x3
-     * kernel is small enough that it doesn't meaningfully soften anything
-     * at the scale of a printed circle or corner marker. clipLimit=2.0
-     * and an 8x8 tile grid are standard starting values, not something
-     * tuned against real captures from this specific pipeline -- if
-     * results are still inconsistent, that's the first place to adjust.
-     */
     private fun enhanceContrast(gray: Mat): Mat {
         val denoised = Mat()
         Imgproc.GaussianBlur(gray, denoised, Size(3.0, 3.0), 0.0)
@@ -802,11 +574,6 @@ class OmrBubbleScanner(context: Context? = null) {
         return enhanced
     }
 
-    /** MUST mirror _bubbleGrid()'s column-count thresholds in
-     * answer_sheet_pdf_service.dart exactly -- the scanner needs to know
-     * how many physical page-columns of questions to expect so it can
-     * split bubbles by column before grouping them into rows. If you
-     * change the thresholds in one file, change them in the other. */
     private fun expectedLayoutColumns(numQuestions: Int): Int = when {
         numQuestions <= 18 -> 1
         numQuestions <= 36 -> 2
@@ -814,40 +581,6 @@ class OmrBubbleScanner(context: Context? = null) {
         else -> 4
     }
 
-    /** Splits corner-detected bubble candidates into [layoutColumns]
-     * left-to-right physical page-columns of questions before row
-     * grouping -- see the comment at the scan() call site for why this is
-     * necessary once a sheet uses more than one physical column.
-     *
-     * Finds the (layoutColumns - 1) LARGEST gaps in sorted X-centers and
-     * splits there, rather than first trying to identify exactly
-     * choicesPerRow * layoutColumns individual choice-position clusters
-     * and chunking them by count. That earlier design was fragile in a
-     * specific, deterministic way: it required finding EXACTLY the right
-     * cluster count, and fell back to treating the WHOLE sheet as one
-     * physical column the moment it found even one fewer cluster than
-     * expected (a choice position splitting into two sub-clusters from
-     * print/scan drift, one row missing a bubble, a stray glyph -- any of
-     * these could trip it). That fallback is exactly the original
-     * cross-column bug: groupIntoRows() merges every column's same-height
-     * rows together, and the downstream `size == choiceLabels.size`
-     * filter then discards nearly everything -- consistent with
-     * higher-question-count (multi-column) scans coming back with almost
-     * no answers at all.
-     *
-     * The gap between physical page-columns is, by construction of the
-     * printed layout, reliably the largest kind of horizontal gap on the
-     * page -- bigger than the gap between adjacent answer choices within
-     * one row, and bigger than the row-to-row jitter within one choice's
-     * own column of dots. Finding the biggest gaps directly needs no
-     * tuned ratio constant and degrades gracefully with imperfect
-     * detection instead of failing outright on an exact-count mismatch.
-     *
-     * filterByColumnAlignment() still runs on each resulting column
-     * separately afterward (see the scan() call site) to strip stray
-     * glyphs within that column -- this function only handles the
-     * page-column split itself.
-     */
     private fun splitIntoLayoutColumns(boxes: List<Box>, layoutColumns: Int): List<List<Box>> {
         if (layoutColumns <= 1) return listOf(boxes)
 
@@ -870,16 +603,6 @@ class OmrBubbleScanner(context: Context? = null) {
         return columnBoxLists
     }
 
-    // Widened from 0.6 -- a 4-corner perspective warp assumes the paper
-    // is perfectly flat, which a crumple/fold violates locally even after
-    // correcting for overall tilt/rotation. This gives each row's
-    // detected Y-center some slack to drift a little without splitting
-    // into two rows or merging into a neighbor. Stays well short of the
-    // ~1.375x (bubble-height + row-gap)/bubble-height ratio baked into
-    // the printed layout (see answer_sheet_pdf_service.dart's
-    // _bubbleDiameter/_rowGap), so genuinely distinct rows still can't
-    // merge under normal printing -- only real, page-shaped warping this
-    // tolerance is meant for eats into that margin.
     private fun groupIntoRows(boxes: List<Box>, rowGapRatio: Double = 0.7): List<List<Box>> {
         if (boxes.isEmpty()) return emptyList()
         val sorted = boxes.sortedBy { it.y }
@@ -900,41 +623,6 @@ class OmrBubbleScanner(context: Context? = null) {
         return rows.map { r -> r.sortedBy { it.x } }
     }
 
-    // ── Resolve + score ────────────────────────────────────────────────────
-
-    /** Computes how much of one bubble's interior is shaded, using a FRESH
-     * Otsu threshold computed on just this bubble's own small crop from
-     * [gray] -- NOT the single page-wide adaptive-threshold image used
-     * for contour-finding (see findBubbleContours()).
-     *
-     * Reusing that shared image for fill scoring is a real regression,
-     * not a style choice: a fully-shaded bubble is a large, roughly
-     * uniform dark blob, and a pixel well inside it can end up with a
-     * neighborhood window that's almost entirely uniform darkness --
-     * exactly the condition adaptive thresholding handles badly, since it
-     * needs local contrast (both dark and light) to compute a meaningful
-     * threshold at all. The practical effect is clearly-shaded bubbles
-     * intermittently failing to register as filled.
-     *
-     * A fresh Otsu split on just this bubble's own crop doesn't have that
-     * problem: it's directly separating the two classes that actually
-     * exist in this small region (ink vs paper), which is exactly what
-     * Otsu is for, and it's immune to whatever lighting gradient is
-     * happening elsewhere on the page since it never looks past this
-     * bubble's own pixels. Locating bubbles (contour-finding) and scoring
-     * how filled each one is are different problems -- this decouples
-     * them instead of reusing one threshold pass for both. This still
-     * works fine alongside enhanceContrast(): that step improves the
-     * source `gray` everything else is derived from, it doesn't replace
-     * the need for a properly-scoped threshold at scoring time.
-     *
-     * The small morphological open (erosion then dilation) after
-     * thresholding strips out small noise specks -- a fleck of dirt, a
-     * bit of paper texture -- without meaningfully shrinking a genuine,
-     * much larger pencil/pen fill. Skipping this would let a stray dark
-     * speck nudge an actually-blank bubble's fill ratio up, which is
-     * exactly what "dirt, not too obvious" would otherwise look like to
-     * this function. */
     private fun bubbleFillRatio(gray: Mat, box: Box): Double {
         val roi = Rect(box.x, box.y, box.w, box.h)
         val crop = Mat(gray, roi)
@@ -960,9 +648,6 @@ class OmrBubbleScanner(context: Context? = null) {
         val filled = Core.countNonZero(masked)
         val total = Core.countNonZero(mask)
 
-        // Called once per bubble (tens of times per scan) -- release
-        // eagerly so native memory doesn't accumulate across a long
-        // scanning session.
         crop.release(); localThresh.release(); mask.release(); masked.release()
 
         return if (total > 0) filled.toDouble() / total else 0.0
@@ -991,15 +676,6 @@ class OmrBubbleScanner(context: Context? = null) {
             return DetectedAnswer(questionNumber, choiceLabels[bestIdx], "high", ratios)
         }
 
-        // Ambiguous by the classical fill-ratio gap check (light shading,
-        // partial erasure, double mark). If the CNN tie-breaker is
-        // available, let it score the top two candidates using the
-        // original grayscale detail -- `thresh` has already thrown away
-        // everything but "above/below the local threshold," which is
-        // exactly the detail that distinguishes "lightly but genuinely
-        // shaded" from "a smudge." Still labeled "low" either way -- a
-        // better guess on a genuinely ambiguous mark is still worth a
-        // teacher's glance.
         val classifier = cnnClassifier
         if (classifier != null) {
             val order = ratios.indices.sortedByDescending { ratios[it] }
@@ -1023,14 +699,9 @@ class OmrBubbleScanner(context: Context? = null) {
             }
         }
 
-        // No classifier available (or it failed to score) -- exactly the
-        // previous behavior: flag for manual review rather than guessing.
         return DetectedAnswer(questionNumber, choiceLabels[bestIdx], "low", ratios)
     }
 
-    /** Crops [box]'s region out of [gray] as a standalone Mat the caller
-     * must release. Used to hand the CNN tie-breaker real grayscale detail
-     * rather than the binary threshold mask. */
     private fun cropBubble(gray: Mat, box: Box): Mat {
         val roi = Rect(box.x, box.y, box.w, box.h)
         return Mat(gray, roi).clone()

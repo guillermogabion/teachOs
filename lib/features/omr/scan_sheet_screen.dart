@@ -28,19 +28,17 @@ class _RosterEntry {
   const _RosterEntry(this.id, this.name);
 }
 
-/// Draws the live "found the sheet" quadrilateral -- 4 points, already
-/// mapped to display coordinates by _mappedQuad() below -- as a stroked
-/// polygon with a small dot at each corner. Deliberately dumb: all the
-/// actual geometry/orientation work happens before this ever sees a point.
 class _QuadPainter extends CustomPainter {
   final List<Offset>? points;
   final Color color;
   final double strokeWidth;
+  final bool isReady;
 
   const _QuadPainter({
     required this.points,
     required this.color,
     this.strokeWidth = 3,
+    this.isReady = false,
   });
 
   @override
@@ -48,16 +46,25 @@ class _QuadPainter extends CustomPainter {
     final pts = points;
     if (pts == null || pts.length != 4) return;
 
+    final path = Path()..addPolygon(pts, true);
+
+    if (isReady) {
+      final fillPaint = Paint()
+        ..color = color.withOpacity(0.15)
+        ..style = PaintingStyle.fill;
+      canvas.drawPath(path, fillPaint);
+    }
+
     final linePaint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
       ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(Path()..addPolygon(pts, true), linePaint);
+    canvas.drawPath(path, linePaint);
 
     final dotPaint = Paint()..color = color;
     for (final p in pts) {
-      canvas.drawCircle(p, 5, dotPaint);
+      canvas.drawCircle(p, strokeWidth * 1.5, dotPaint);
     }
   }
 
@@ -65,7 +72,8 @@ class _QuadPainter extends CustomPainter {
   bool shouldRepaint(covariant _QuadPainter oldDelegate) =>
       oldDelegate.points != points ||
       oldDelegate.color != color ||
-      oldDelegate.strokeWidth != strokeWidth;
+      oldDelegate.strokeWidth != strokeWidth ||
+      oldDelegate.isReady != isReady;
 }
 
 class ScanSheetScreen extends StatefulWidget {
@@ -84,11 +92,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
   CameraController? _cameraController;
   Future<void>? _initFuture;
 
-  // ── Live framing check / auto-capture ─────────────────────────────────
-  // See checkFraming() in OmrBubbleScanner.kt. This never runs the real
-  // scan pipeline -- it only asks "is the sheet framed, lit, and sharp
-  // enough that a real scan would likely work," on a throttled stream of
-  // live preview frames, and drives the guide box + auto-capture below.
   bool _streaming = false;
   bool _checkingFrame = false;
   bool _capturing = false;
@@ -97,9 +100,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
   FramingCheck? _lastFraming;
   int _readyStreak = 0;
   static const _frameCheckInterval = Duration(milliseconds: 500);
-  // ~1.5s of continuously "ready" frames before auto-firing the shutter --
-  // long enough to not trigger on a single lucky frame mid-motion, short
-  // enough not to feel laggy once the sheet is actually well-framed.
   static const _readyStreakNeeded = 3;
 
   List<_RosterEntry> _roster = [];
@@ -110,13 +110,7 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
   int? _lastScore;
   int? _lastTotal;
 
-  /// Computed by _runScan() but NOT written to the database until
-  /// _confirmSave() runs -- see the note there for why.
   List<ScanResultDetail>? _pendingDetails;
-
-  /// True only after _confirmSave() has actually persisted this result.
-  /// Everything shown before that point is a preview the teacher can
-  /// still reject.
   bool _saved = false;
 
   @override
@@ -157,25 +151,12 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
     );
     _cameraController = CameraController(
       back,
-      // ResolutionPreset.high caps out well below most phones' actual
-      // sensor resolution (often ~1280x720-1920x1080 depending on
-      // device/platform). At that resolution, small printed bubbles can
-      // fall below the scanner's MIN_BUBBLE_AREA and simply disappear from
-      // detection -- which is the most likely reason camera captures
-      // underperform an already-full-resolution gallery photo. .max uses
-      // whatever the sensor actually supports.
       ResolutionPreset.max,
       enableAudio: false,
-      imageFormatGroup: ImageFormatGroup.jpeg,
+      // FIX: Force YUV420 so we get raw grayscale sensor bytes reliably
+      imageFormatGroup: ImageFormatGroup.yuv420,
     );
     _initFuture = _cameraController!.initialize().then((_) async {
-      // Continuous autofocus/auto-exposure need a moment to converge after
-      // initialization, and again after framing changes -- capturing the
-      // instant the shutter is tapped can catch the lens mid-focus-hunt,
-      // producing exactly the "bubbles aren't sharp enough to detect"
-      // symptom on close-up document shots. Locking here just pins
-      // whatever the camera has already converged on; see the short
-      // settle delay in _captureAndScan for the per-shot version of this.
       await _cameraController!.setFocusMode(FocusMode.auto);
       await _cameraController!.setExposureMode(ExposureMode.auto);
       _startFramingStream();
@@ -194,14 +175,9 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
     _streaming = false;
     try {
       await _cameraController!.stopImageStream();
-    } catch (_) {
-      // Already stopped/disposed -- nothing to clean up.
-    }
+    } catch (_) {}
   }
 
-  /// Called on (up to) every live preview frame -- throttled hard, since
-  /// we only need a handful of checks per second, not every frame, and
-  /// each check is a real (if cheap) native call.
   void _onCameraFrame(CameraImage image) {
     if (_busy || _autoCapturing || _capturing || _checkingFrame) return;
     final now = DateTime.now();
@@ -212,12 +188,10 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
     _lastFrameCheckAt = now;
     _checkingFrame = true;
 
-    // planes[0].bytes is already a complete JPEG-encoded frame -- the
-    // controller below is configured with ImageFormatGroup.jpeg, so no
-    // manual YUV conversion is needed here or on the native side.
-    final bytes = image.planes.first.bytes;
+    // FIX: Extract the raw Y-plane (grayscale) and pass dimensions explicitly
+    final plane = image.planes.first;
     _scanner
-        .checkFraming(bytes)
+        .checkFraming(plane.bytes, image.width, image.height, plane.bytesPerRow)
         .then((check) {
           _checkingFrame = false;
           if (!mounted || check == null) return;
@@ -246,27 +220,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
     if (mounted) setState(() => _lastFraming = null);
   }
 
-  /// Maps [framing]'s corner points -- given in the pixel space of the
-  /// analyzed (normalized) frame -- onto [displaySize] (the actual
-  /// rendered size of the camera preview area), so the on-screen quad
-  /// tracks the physical sheet instead of sitting in a fixed spot.
-  ///
-  /// Two things this has to account for:
-  /// 1. CameraPreview here sits inside a Stack(fit: StackFit.expand),
-  ///    which forces it to fill the available area rather than preserving
-  ///    its natural aspect ratio -- i.e. the texture is already stretched
-  ///    non-uniformly to fit. Scaling each axis independently by
-  ///    (displaySize / frameSize) matches that same stretch, rather than
-  ///    trying to preserve aspect ratio ourselves and ending up off.
-  /// 2. Raw checkFraming() frames come straight off the image stream in
-  ///    the sensor's native orientation, NOT already rotated for display
-  ///    the way CameraPreview's texture is -- so the same
-  ///    sensorOrientation compensation CameraPreview applies internally
-  ///    has to be applied here too, or the quad will appear rotated
-  ///    relative to what the user actually sees. This is the standard
-  ///    90/180/270 cases; verify against the actual test device (back
-  ///    camera sensorOrientation is usually 90 on Android, but isn't
-  ///    guaranteed across OEMs).
   List<Offset>? _mappedQuad(FramingCheck? framing, Size displaySize) {
     final corners = framing?.corners;
     if (framing == null ||
@@ -327,15 +280,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
 
     XFile? shot;
     try {
-      // Force a fresh focus/exposure pass centered on the sheet right
-      // before capturing, then give it a moment to converge. Tapping the
-      // shutter the instant it's pressed (the default behavior) can catch
-      // continuous AF mid-adjustment on a close-up document shot, which
-      // reads to the scanner as "the bubbles aren't sharp enough to
-      // detect" even though the same physical sheet photographs fine once
-      // focus has actually settled (e.g. via the stock camera app, which
-      // naturally has more time to converge before the user taps the
-      // shutter themselves).
       await _cameraController!.setFocusPoint(const Offset(0.5, 0.5));
       await _cameraController!.setExposurePoint(const Offset(0.5, 0.5));
       await Future.delayed(const Duration(milliseconds: 400));
@@ -343,13 +287,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
       shot = await _cameraController!.takePicture();
 
       if (kDebugMode) {
-        // Debug builds only: keep a copy of exactly what the camera
-        // captured, before scanAndDelete removes the original. Pull it via
-        // `adb pull` (path printed below) to check focus/resolution/
-        // lighting directly -- this separates "the photo itself is bad"
-        // from "the OMR pipeline misread a good photo," which otherwise
-        // look identical from the score alone. Never runs in release
-        // builds, so production still deletes the only copy as intended.
         final debugDir = await getApplicationDocumentsDirectory();
         final debugPath =
             '${debugDir.path}/omr_debug_capture_${DateTime.now().millisecondsSinceEpoch}.jpg';
@@ -359,10 +296,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
 
       await _runScan(File(shot.path));
     } catch (e) {
-      // Even on a thrown error, _runScan's scanAndDelete call already
-      // removed the photo if it got that far; takePicture() failures leave
-      // nothing to clean up. Surface the error rather than silently
-      // discarding it.
       if (shot != null) {
         final leftover = File(shot.path);
         if (await leftover.exists()) await leftover.delete();
@@ -377,12 +310,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
     }
   }
 
-  /// TESTING AID: lets you scan an existing photo (from the gallery or
-  /// files) instead of the live camera -- useful for iterating on a single
-  /// printed-and-photographed test sheet without re-taking a picture every
-  /// time. Goes through the exact same _runScan pipeline as the camera
-  /// path, including the delete-after-scan guarantee, so it's a faithful
-  /// stand-in for "what would happen if this photo came from the camera."
   Future<void> _pickAndScan() async {
     if (_busy) return;
     if (widget.sheet.sectionId != null && _selectedStudent == null) {
@@ -394,26 +321,13 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
 
     final picked = await _picker.pickImage(
       source: ImageSource.gallery,
-      // Full resolution -- bubble detection needs real detail, same
-      // reasoning as ResolutionPreset.high on the camera path. Picking a
-      // pre-compressed/downscaled copy would understate real-world camera
-      // accuracy during testing.
       requestFullMetadata: false,
     );
-    if (picked == null) return; // user cancelled the picker
+    if (picked == null) return;
 
     await _runScan(File(picked.path));
   }
 
-  /// Shared pipeline for both capture paths: run the scanner, score
-  /// against the key, and hold the result for review. [imageFile] is
-  /// deleted by scanAndDelete's own guarantee regardless of outcome.
-  ///
-  /// Does NOT save to the database -- see _confirmSave(). The teacher
-  /// reviews the detected answers first (Question Review list below) and
-  /// explicitly confirms or rejects before anything is written to
-  /// scan_results, so a bad photo (misread bubbles, glare, wrong student
-  /// selected, etc.) never has to be found and cleaned up after the fact.
   Future<void> _runScan(File imageFile) async {
     setState(() {
       _busy = true;
@@ -467,13 +381,42 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
     }
   }
 
-  /// Writes the currently-previewed scan to the database. Only reachable
-  /// from the review screen's "Confirm & Save" button -- see
-  /// _buildPendingActions().
   Future<void> _confirmSave() async {
     final outcome = _lastOutcome;
     final details = _pendingDetails;
     if (outcome == null || details == null) return;
+
+    // If the scanner itself flagged this result (e.g. a row-count
+    // mismatch caused by a bad crop/warp), don't let a routine tap on
+    // "Confirm & Save" silently persist it -- the amber warning banner
+    // above is easy to miss while scrolling through the answer review
+    // list. Force an explicit second confirmation naming the problem.
+    if (outcome.needsReview) {
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Scan flagged for review'),
+          content: Text(
+            (outcome.warning ??
+                    'This scan looks unreliable and may contain incorrect '
+                        'answers.') +
+                '\n\nSave anyway, or retake the photo?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Retake instead'),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: _Brand.redText),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Save anyway'),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true) return;
+    }
 
     setState(() => _busy = true);
     try {
@@ -502,11 +445,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
     }
   }
 
-  /// Discards the pending (unsaved) scan and returns to the camera to
-  /// retake the photo for the SAME student -- unlike _scanNext(), which is
-  /// only reachable after a successful save and moves on to a new
-  /// student. Nothing was ever written to the database, so there's
-  /// nothing to undo here beyond clearing local state.
   void _rejectScan() {
     setState(() {
       _lastOutcome = null;
@@ -550,7 +488,56 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
             ),
         ],
       ),
-      body: _lastOutcome != null ? _buildResultView() : _buildCameraView(),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          _lastOutcome != null ? _buildResultView() : _buildCameraView(),
+          if (_busy || _capturing) _buildLoadingOverlay(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLoadingOverlay() {
+    String message = 'Processing...';
+
+    if (_capturing) {
+      message = 'Capturing high-res frame...\nKeep the sheet steady.';
+    } else if (_lastOutcome != null && _busy) {
+      message = 'Persisting score records...';
+    } else if (_busy) {
+      message =
+          'Running OpenCV alignment & CNN pipeline...\nAnalyzing sheet bubbles.';
+    }
+
+    return Container(
+      color: Colors.black.withOpacity(0.82),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(
+              color: _Brand.teal,
+              strokeWidth: 3.5,
+            ),
+            const SizedBox(height: 24),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: Text(
+                message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.2,
+                  height: 1.45,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -573,42 +560,31 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
                     }
                     final framing = _lastFraming;
                     final ready = framing?.ready ?? false;
-                    final boxColor = _autoCapturing
-                        ? _Brand.teal
-                        : ready
-                        ? _Brand.teal
-                        : framing == null
-                        ? Colors.white54
-                        : const Color(0xFFE0A030); // amber: getting closer
 
                     return LayoutBuilder(
                       builder: (context, constraints) {
                         final displaySize = constraints.biggest;
                         final quad = _mappedQuad(framing, displaySize);
 
+                        final isLocked = ready || _autoCapturing;
+
+                        final boxColor = isLocked
+                            ? Colors.greenAccent.shade400
+                            : framing == null
+                            ? Colors.white54
+                            : Colors.redAccent.shade400;
+
                         return Stack(
                           fit: StackFit.expand,
                           children: [
                             CameraPreview(_cameraController!),
-                            // Framing guide: tracks the actual detected
-                            // sheet corners once found (see _mappedQuad
-                            // above), so a tilted/skewed sheet still gets
-                            // outlined correctly instead of needing to sit
-                            // inside a fixed rectangle. Falls back to a
-                            // hint box until the first corners are
-                            // detected -- made deliberately high-contrast
-                            // (thick stroke, near-opaque, colored by the
-                            // same brightness/sharpness signal the message
-                            // text uses) rather than a faint static line,
-                            // since a barely-visible fallback is easy to
-                            // mistake for "there's no tracking at all" when
-                            // corners just haven't been found yet.
                             if (quad != null)
                               CustomPaint(
                                 painter: _QuadPainter(
                                   points: quad,
                                   color: boxColor,
-                                  strokeWidth: ready ? 3.5 : 2.5,
+                                  strokeWidth: isLocked ? 4.0 : 2.5,
+                                  isReady: isLocked,
                                 ),
                               )
                             else
@@ -639,25 +615,29 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
                                       vertical: 8,
                                     ),
                                     decoration: BoxDecoration(
-                                      // Solid-ish dark scrim behind the text
-                                      // so it stays legible over any camera
-                                      // content, not just a dark background.
-                                      color: Colors.black.withOpacity(0.55),
+                                      color: Colors.black.withOpacity(0.65),
                                       borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: isLocked
+                                            ? Colors.greenAccent.withOpacity(
+                                                0.4,
+                                              )
+                                            : Colors.transparent,
+                                      ),
                                     ),
                                     child: Text(
                                       _autoCapturing
-                                          ? 'Capturing…'
+                                          ? 'Scanning...'
                                           : framing == null
                                           ? 'Fit the sheet inside the frame — all 4 corner markers visible'
                                           : framing.message,
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
-                                        color: ready
-                                            ? _Brand.teal
+                                        color: isLocked
+                                            ? Colors.greenAccent.shade400
                                             : Colors.white,
                                         fontSize: 13,
-                                        fontWeight: ready
+                                        fontWeight: isLocked
                                             ? FontWeight.w700
                                             : FontWeight.w600,
                                       ),
@@ -672,8 +652,8 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
                                       child: LinearProgressIndicator(
                                         value:
                                             _readyStreak / _readyStreakNeeded,
-                                        color: _Brand.teal,
-                                        backgroundColor: Colors.white24,
+                                        color: Colors.greenAccent.shade400,
+                                        backgroundColor: Colors.black45,
                                       ),
                                     ),
                                   ],
@@ -691,24 +671,18 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
           color: Colors.black,
           padding: const EdgeInsets.symmetric(vertical: 20),
           child: Center(
-            child: _busy
-                ? const CircularProgressIndicator(color: Colors.white)
-                : GestureDetector(
-                    onTap: _captureAndScan,
-                    child: Container(
-                      width: 68,
-                      height: 68,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 4),
-                      ),
-                      child: const Icon(
-                        Icons.circle,
-                        color: Colors.white,
-                        size: 50,
-                      ),
-                    ),
-                  ),
+            child: GestureDetector(
+              onTap: _captureAndScan,
+              child: Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 4),
+                ),
+                child: const Icon(Icons.circle, color: Colors.white, size: 50),
+              ),
+            ),
           ),
         ),
       ],
@@ -873,7 +847,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
             style: OutlinedButton.styleFrom(
               foregroundColor: _Brand.redText,
               side: const BorderSide(color: _Brand.redText),
-              // Optional: reduce default padding slightly for very small screens
               padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
             icon: const Icon(Icons.close_rounded, size: 18),
@@ -891,16 +864,7 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
             onPressed: _busy ? null : _confirmSave,
-            icon: _busy
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Icons.check_rounded, size: 18),
+            icon: const Icon(Icons.check_rounded, size: 18),
             label: const FittedBox(
               fit: BoxFit.scaleDown,
               child: Text('Confirm & Save', maxLines: 1),
@@ -925,7 +889,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
           child: FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: _Brand.tealMid,
-              // Optional: reduce padding slightly to give the text more room on small screens
               padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
             onPressed: _scanNext,

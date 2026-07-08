@@ -1,17 +1,4 @@
 // lib/features/omr/services/bubble_scanner_service.dart
-//
-// Calls into native Kotlin (BubbleSheetScanner.kt, via
-// OmrMethodChannelHandler.kt) which does the actual OpenCV work using the
-// official OpenCV Android AAR (org.opencv:opencv from Maven Central).
-//
-// This replaces the earlier opencv_dart/FFI-based version. Same public API
-// (ScanOutcome, DetectedAnswer, ScanConfidence, scanAndDelete) so nothing
-// else in the app (scan_sheet_screen.dart) needs to change -- only this
-// file's internals swapped from FFI calls to a MethodChannel call.
-//
-// No native-assets build, no CMake, no NDK requirement for this feature:
-// the OpenCV .so files ship prebuilt inside the AAR that Gradle downloads
-// as an ordinary dependency.
 
 import 'dart:io';
 import 'dart:typed_data';
@@ -19,9 +6,6 @@ import 'package:flutter/services.dart';
 
 import '../models/omr_models.dart';
 
-/// Result of a cheap, frequent live-preview check -- NOT a scan result.
-/// Drives the guide-box color/message and auto-capture timing in
-/// scan_sheet_screen.dart; see OmrBubbleScanner.kt's checkFraming().
 class FramingCheck {
   final bool ready;
   final bool cornersFound;
@@ -29,9 +13,6 @@ class FramingCheck {
   final double brightness;
   final String message;
 
-  /// [tl.x, tl.y, tr.x, tr.y, br.x, br.y, bl.x, bl.y] in the pixel space of
-  /// the analyzed (normalized) frame -- [0, frameWidth] x [0, frameHeight].
-  /// Null if fewer than four markers were found this frame.
   final List<double>? corners;
   final int frameWidth;
   final int frameHeight;
@@ -88,11 +69,6 @@ class ScanOutcome {
   final List<DetectedAnswer> answers;
   final bool needsReview;
   final String? warning;
-
-  /// JPEG bytes of the flattened, perspective-corrected sheet -- the exact
-  /// image bubbles were read from. Null only if the native side couldn't
-  /// encode it; that's independent of whether bubble detection itself
-  /// succeeded, so it can be present even alongside a warning.
   final Uint8List? warpedImageJpeg;
 
   const ScanOutcome({
@@ -108,13 +84,6 @@ class BubbleScannerService {
     'com.xientech.teacheros/omr',
   );
 
-  /// Scans [imageFile] against a [numQuestions]-question key using
-  /// [choiceLabels] (e.g. ["A","B","C","D"]), and unconditionally deletes
-  /// the source image afterward -- success, failure, or exception. The
-  /// photo only ever exists transiently on disk to be processed; nothing
-  /// about a student's handwriting or photo is meant to persist. This
-  /// guarantee lives here in Dart regardless of what the native side does,
-  /// so it holds even if the platform channel call throws.
   Future<ScanOutcome> scanAndDelete(
     File imageFile, {
     required int numQuestions,
@@ -160,17 +129,21 @@ class BubbleScannerService {
     }
   }
 
-  /// Cheap live-preview check -- call this frequently (e.g. every few
-  /// hundred ms) with raw JPEG bytes straight from a camera image stream
-  /// frame. Returns null on any failure so the caller can just treat that
-  /// as "can't tell yet" and keep waiting rather than surfacing an error
-  /// for what's meant to be a silent, continuous background check.
-  Future<FramingCheck?> checkFraming(Uint8List jpegBytes) async {
+  // FIX: Passing explicit frame width, height, and row bytes to Kotlin
+  Future<FramingCheck?> checkFraming(
+    Uint8List yPlaneBytes,
+    int width,
+    int height,
+    int bytesPerRow,
+  ) async {
     try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'checkFraming',
-        {'imageBytes': jpegBytes},
-      );
+      final result = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('checkFraming', {
+            'imageBytes': yPlaneBytes,
+            'width': width,
+            'height': height,
+            'bytesPerRow': bytesPerRow,
+          });
       if (result == null) return null;
       return FramingCheck.fromMap(result);
     } on PlatformException {
