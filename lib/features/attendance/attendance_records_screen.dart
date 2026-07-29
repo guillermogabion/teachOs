@@ -7,36 +7,28 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:file_picker/file_picker.dart';
 import '../attendance/repository/attendance_repository.dart';
 
-// ─── Brand palette ────────────────────────────────────────────────────────────
-class _Brand {
-  static const tealDark = Color(0xFF085041);
-  static const tealMid = Color(0xFF0F6E56);
-  static const teal = Color(0xFF1D9E75);
-  static const tealLight = Color(0xFF5DCAA5);
-  static const tealSurf = Color(0xFFEAF8F3);
-  static const tealBorder = Color(0xFF9FE1CB);
+// ─── TeachOS Brand Palette ──────────────────────────────────────────────────
+class _TeachOSColors {
+  static const primary = Color(0xFF5352ED); // TeachOS Indigo
+  static const primarySoft = Color(0xFFE4E4FB);
+  static const textDark = Color(0xFF101828);
+  static const textGrey = Color(0xFF667085);
+  static const border = Color(0xFFEAECF0);
+  static const background = Colors.white;
 
-  static const blueSurf = Color(0xFFE6F1FB);
-  static const blueText = Color(0xFF185FA5);
+  // Grouping Accents
+  static const boyBlue = Color(0xFF3B82F6);
+  static const boyBg = Color(0xFFEFF6FF);
+  static const girlPink = Color(0xFFEC4899);
+  static const girlBg = Color(0xFFFDF2F8);
+  static const unassignedText = Color(0xFF667085);
+  static const unassignedBg = Color(0xFFF2F4F7);
 
-  static const purpleSurf = Color(0xFFEEEDFE);
-  static const purpleText = Color(0xFF534AB7);
-
-  static const pinkSurf = Color(0xFFFBEAF0);
-  static const pinkText = Color(0xFF993556);
-
-  static const greenSurf = Color(0xFFEAF3DE);
-  static const greenText = Color(0xFF3B6D11);
-
-  static const amberSurf = Color(0xFFFAEEDA);
-  static const amberText = Color(0xFF854F0B);
-
-  static const graySurf = Color(0xFFF1EFE8);
-  static const grayText = Color(0xFF444441);
-
-  static const redSurf = Color(0xFFFCEBEB);
-  static const redText = Color(0xFFA32D2D);
-  static const redBorder = Color(0xFFF09595);
+  // Status Indicators
+  static const presentText = Color(0xFF10B981); // Emerald
+  static const presentBg = Color(0xFFD1FAE5);
+  static const absentText = Color(0xFFEF4444); // Red
+  static const absentBg = Color(0xFFFEF2F2);
 }
 
 // ─── Reusable Rounded Input Field Style ───────────────────────────
@@ -46,20 +38,23 @@ InputDecoration _buildInputDecoration({
 }) {
   return InputDecoration(
     labelText: labelText,
-    labelStyle: const TextStyle(fontSize: 13, color: Colors.black54),
+    labelStyle: const TextStyle(fontSize: 13, color: _TeachOSColors.textGrey),
     prefixIcon: prefixIcon,
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
     filled: true,
     fillColor: Colors.white,
     enabledBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: Colors.grey.shade200, width: 1.2),
+      borderSide: const BorderSide(color: _TeachOSColors.border, width: 1.0),
     ),
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: _Brand.teal, width: 1.5),
+      borderSide: const BorderSide(color: _TeachOSColors.primary, width: 1.5),
     ),
-    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: _TeachOSColors.border),
+    ),
   );
 }
 // ─────────────────────────────────────────────────────────────────────────────
@@ -127,7 +122,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // SHARED SAVE HELPER — asks user to pick a folder, writes file there
+  // SHARED SAVE HELPER
   // ─────────────────────────────────────────────────────────────────────────
   Future<void> _saveExcelToDevice(List<int> bytes, String fileName) async {
     try {
@@ -145,7 +140,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                 content: Text(
                   'Storage permission denied. Please allow it in Settings.',
                 ),
-                backgroundColor: _Brand.redText,
+                backgroundColor: _TeachOSColors.absentText,
               ),
             );
           }
@@ -167,7 +162,11 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Saved to: $filePath'),
-            backgroundColor: _Brand.tealMid,
+            backgroundColor: _TeachOSColors.textDark,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
             duration: const Duration(seconds: 5),
           ),
         );
@@ -177,7 +176,11 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Failed to save file: $e'),
-            backgroundColor: _Brand.redText,
+            backgroundColor: _TeachOSColors.absentText,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
           ),
         );
       }
@@ -198,7 +201,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('No attendance data available to export.'),
-          backgroundColor: _Brand.grayText,
+          backgroundColor: _TeachOSColors.textGrey,
         ),
       );
       return;
@@ -212,6 +215,8 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
         return StatefulBuilder(
           builder: (context, setModalState) {
             return AlertDialog(
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
@@ -219,8 +224,8 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                 'Export by Month',
                 style: TextStyle(
                   fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: _Brand.tealDark,
+                  fontWeight: FontWeight.bold,
+                  color: _TeachOSColors.textDark,
                 ),
               ),
               content: Column(
@@ -229,11 +234,15 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                 children: [
                   const Text(
                     'Select a month to export:',
-                    style: TextStyle(color: Colors.black54, fontSize: 13),
+                    style: TextStyle(
+                      color: _TeachOSColors.textGrey,
+                      fontSize: 14,
+                    ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     value: pickedMonth,
+                    dropdownColor: Colors.white,
                     decoration: _buildInputDecoration(
                       labelText: 'Month Selection',
                     ),
@@ -255,14 +264,20 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                   onPressed: () => Navigator.pop(context),
                   child: const Text(
                     'Cancel',
-                    style: TextStyle(color: Colors.black54),
+                    style: TextStyle(
+                      color: _TeachOSColors.textGrey,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
                 ElevatedButton.icon(
                   icon: const Icon(Icons.file_download, size: 18),
-                  label: const Text('Export'),
+                  label: const Text(
+                    'Export',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _Brand.tealMid,
+                    backgroundColor: _TeachOSColors.primary,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
@@ -318,7 +333,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('No data found for $monthLabel.'),
-          backgroundColor: _Brand.grayText,
+          backgroundColor: _TeachOSColors.textGrey,
         ),
       );
       return;
@@ -332,7 +347,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('No students found.'),
-          backgroundColor: _Brand.grayText,
+          backgroundColor: _TeachOSColors.textGrey,
         ),
       );
       return;
@@ -360,8 +375,8 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
         bold: true,
         fontSize: 14,
         backgroundColorHex: ExcelColor.fromHexString(
-          '#0F6E56',
-        ), // Brand Teal Mid
+          '#5352ED',
+        ), // TeachOS Primary
         fontColorHex: ExcelColor.fromHexString('#FFFFFF'),
         horizontalAlign: HorizontalAlign.Center,
       );
@@ -382,8 +397,10 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
             .cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 1))
             .cellStyle = CellStyle(
           bold: true,
-          backgroundColorHex: ExcelColor.fromHexString('#EAF8F3'), // Teal Surf
-          fontColorHex: ExcelColor.fromHexString('#085041'), // Teal Dark
+          backgroundColorHex: ExcelColor.fromHexString(
+            '#F9FAFB',
+          ), // Light Gray Header
+          fontColorHex: ExcelColor.fromHexString('#101828'), // Text Dark
           horizontalAlign: i == 0
               ? HorizontalAlign.Left
               : HorizontalAlign.Center,
@@ -417,7 +434,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
         row.add(IntCellValue(absentCount));
         sheet.appendRow(row);
 
-        final rowBg = isAlternate ? '#F9FBFB' : '#FFFFFF';
+        final rowBg = isAlternate ? '#F9FAFB' : '#FFFFFF';
         for (int i = 0; i < row.length; i++) {
           final cell = sheet.cell(
             CellIndex.indexByColumnRow(columnIndex: i, rowIndex: rowIndex),
@@ -434,17 +451,17 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
           cell.cellStyle = CellStyle(
             backgroundColorHex: ExcelColor.fromHexString(
               isPresent
-                  ? '#EAF8F3'
+                  ? '#D1FAE5' // Emerald 100
                   : isAbsent
-                  ? '#FCEBEB'
+                  ? '#FEF2F2' // Red 50
                   : rowBg,
             ),
             fontColorHex: ExcelColor.fromHexString(
               isPresent
-                  ? '#0F6E56'
+                  ? '#10B981' // Emerald 500
                   : isAbsent
-                  ? '#A32D2D'
-                  : '#333333',
+                  ? '#EF4444' // Red 500
+                  : '#101828', // Text Dark
             ),
             horizontalAlign: i == 0
                 ? HorizontalAlign.Left
@@ -461,7 +478,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
             )
             .cellStyle = CellStyle(
           bold: true,
-          fontColorHex: ExcelColor.fromHexString('#0F6E56'),
+          fontColorHex: ExcelColor.fromHexString('#10B981'),
           backgroundColorHex: ExcelColor.fromHexString(rowBg),
           horizontalAlign: HorizontalAlign.Center,
         );
@@ -474,7 +491,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
             )
             .cellStyle = CellStyle(
           bold: true,
-          fontColorHex: ExcelColor.fromHexString('#A32D2D'),
+          fontColorHex: ExcelColor.fromHexString('#EF4444'),
           backgroundColorHex: ExcelColor.fromHexString(rowBg),
           horizontalAlign: HorizontalAlign.Center,
         );
@@ -508,7 +525,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Export failed: $e'),
-            backgroundColor: _Brand.redText,
+            backgroundColor: _TeachOSColors.absentText,
           ),
         );
       }
@@ -678,6 +695,8 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
         return StatefulBuilder(
           builder: (context, setModalState) {
             return AlertDialog(
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
@@ -685,8 +704,8 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                 'Filter by Date Range',
                 style: TextStyle(
                   fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: _Brand.tealDark,
+                  fontWeight: FontWeight.bold,
+                  color: _TeachOSColors.textDark,
                 ),
               ),
               content: Column(
@@ -701,16 +720,18 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
+                        color: _TeachOSColors.textDark,
                       ),
                     ),
                     subtitle: Text(
                       tempFrom != null
                           ? tempFrom!.toIso8601String().split('T')[0]
                           : 'Not set',
+                      style: const TextStyle(color: _TeachOSColors.textGrey),
                     ),
                     trailing: const Icon(
                       Icons.edit_calendar_rounded,
-                      color: _Brand.teal,
+                      color: _TeachOSColors.primary,
                     ),
                     onTap: () async {
                       final picked = await showDatePicker(
@@ -718,12 +739,24 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                         initialDate: tempFrom ?? DateTime.now(),
                         firstDate: DateTime(2020),
                         lastDate: DateTime(2030),
+                        builder: (context, child) {
+                          return Theme(
+                            data: Theme.of(context).copyWith(
+                              colorScheme: const ColorScheme.light(
+                                primary: _TeachOSColors.primary,
+                                onPrimary: Colors.white,
+                                onSurface: _TeachOSColors.textDark,
+                              ),
+                            ),
+                            child: child!,
+                          );
+                        },
                       );
                       if (picked != null)
                         setModalState(() => tempFrom = picked);
                     },
                   ),
-                  const Divider(height: 1),
+                  const Divider(height: 1, color: _TeachOSColors.border),
                   ListTile(
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
@@ -733,16 +766,18 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
+                        color: _TeachOSColors.textDark,
                       ),
                     ),
                     subtitle: Text(
                       tempTo != null
                           ? tempTo!.toIso8601String().split('T')[0]
                           : 'Not set',
+                      style: const TextStyle(color: _TeachOSColors.textGrey),
                     ),
                     trailing: const Icon(
                       Icons.edit_calendar_rounded,
-                      color: _Brand.teal,
+                      color: _TeachOSColors.primary,
                     ),
                     onTap: () async {
                       final picked = await showDatePicker(
@@ -750,6 +785,18 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                         initialDate: tempTo ?? DateTime.now(),
                         firstDate: DateTime(2020),
                         lastDate: DateTime(2030),
+                        builder: (context, child) {
+                          return Theme(
+                            data: Theme.of(context).copyWith(
+                              colorScheme: const ColorScheme.light(
+                                primary: _TeachOSColors.primary,
+                                onPrimary: Colors.white,
+                                onSurface: _TeachOSColors.textDark,
+                              ),
+                            ),
+                            child: child!,
+                          );
+                        },
                       );
                       if (picked != null) setModalState(() => tempTo = picked);
                     },
@@ -761,12 +808,15 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                   onPressed: () => Navigator.pop(context),
                   child: const Text(
                     'Cancel',
-                    style: TextStyle(color: Colors.black54),
+                    style: TextStyle(
+                      color: _TeachOSColors.textGrey,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _Brand.tealMid,
+                    backgroundColor: _TeachOSColors.primary,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
@@ -780,7 +830,10 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                     });
                     Navigator.pop(context);
                   },
-                  child: const Text('Apply'),
+                  child: const Text(
+                    'Apply',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                 ),
               ],
             );
@@ -796,29 +849,24 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
     final activeStudentIds = _filteredStudentIds;
 
     return Scaffold(
-      backgroundColor: Colors.white,
-      // ─── FIX: Prevents the keyboard from shrinking the view and causing a 60px overflow ───
+      backgroundColor: _TeachOSColors.background,
       resizeToAvoidBottomInset: false,
       appBar: AppBar(
         title: const Text(
           'Attendance Logs Matrix',
           style: TextStyle(
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.bold,
             fontSize: 18,
-            color: Colors.black87,
+            color: _TeachOSColors.textDark,
           ),
         ),
-        backgroundColor: Colors.white,
+        backgroundColor: _TeachOSColors.background,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
-        iconTheme: const IconThemeData(color: Colors.black87),
+        iconTheme: const IconThemeData(color: _TeachOSColors.textDark),
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(0.5),
-          child: Divider(
-            height: 0.5,
-            thickness: 0.5,
-            color: Colors.grey.shade200,
-          ),
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, thickness: 1, color: _TeachOSColors.border),
         ),
         actions: [
           if (_isExporting)
@@ -828,7 +876,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                 width: 20,
                 height: 20,
                 child: CircularProgressIndicator(
-                  color: _Brand.teal,
+                  color: _TeachOSColors.primary,
                   strokeWidth: 2,
                 ),
               ),
@@ -839,7 +887,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
               child: IconButton(
                 icon: const Icon(
                   Icons.file_download_outlined,
-                  color: _Brand.tealMid,
+                  color: _TeachOSColors.textDark,
                 ),
                 tooltip: 'Export Matrix Data',
                 onPressed: _showExportMonthPicker,
@@ -849,19 +897,19 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
       ),
       body: Column(
         children: [
-          // Inside build method, replace your Filter Container with this:
           Container(
             padding: const EdgeInsets.symmetric(
               horizontal: 16.0,
-              vertical: 8.0,
-            ), // Tightened vertical padding
-            color: Colors.white,
+              vertical: 12.0,
+            ),
+            color: _TeachOSColors.background,
             child: Column(
               children: [
                 DropdownButtonFormField<String>(
                   decoration: _buildInputDecoration(
                     labelText: 'Select Class/Section',
                   ),
+                  dropdownColor: Colors.white,
                   value: _selectedSectionId,
                   items: _sections.map((sec) {
                     return DropdownMenuItem(
@@ -878,24 +926,25 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                     }
                   },
                 ),
-                const SizedBox(height: 8), // Reduced gap
+                const SizedBox(height: 12),
                 TextField(
                   decoration: _buildInputDecoration(
                     labelText: 'Search Student Name...',
                     prefixIcon: const Icon(
                       Icons.search_rounded,
                       size: 18,
-                      color: Colors.black38,
+                      color: _TeachOSColors.textGrey,
                     ),
                   ),
                   onChanged: (val) => setState(() => _searchQuery = val),
                 ),
-                const SizedBox(height: 8), // Reduced gap
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         value: _selectedGenderFilter,
+                        dropdownColor: Colors.white,
                         decoration: _buildInputDecoration(
                           labelText: 'Gender View',
                         ),
@@ -917,10 +966,11 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                             setState(() => _selectedGenderFilter = val!),
                       ),
                     ),
-                    const SizedBox(width: 8), // Reduced gap
+                    const SizedBox(width: 8),
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         value: _sortBy,
+                        dropdownColor: Colors.white,
                         decoration: _buildInputDecoration(
                           labelText: 'Grouping',
                         ),
@@ -936,29 +986,34 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                     ),
                   ],
                 ),
-                const SizedBox(height: 8), // Reduced gap
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
                         icon: const Icon(
                           Icons.calendar_today_rounded,
-                          size: 14,
+                          size: 16,
+                          color: _TeachOSColors.textGrey,
                         ),
                         label: Text(
                           _fromDate == null && _toDate == null
                               ? 'Date Range'
                               : '${_fromDate != null ? _fromDate!.toIso8601String().split('T')[0] : 'Start'} → ${_toDate != null ? _toDate!.toIso8601String().split('T')[0] : 'End'}',
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: _TeachOSColors.textDark,
+                          ),
                         ),
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(
-                            vertical: 12,
+                            vertical: 14,
                             horizontal: 12,
                           ),
+                          side: const BorderSide(color: _TeachOSColors.border),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(12),
                           ),
                         ),
                         onPressed: _showDateFilterModal,
@@ -969,8 +1024,8 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
                       IconButton(
                         icon: const Icon(
                           Icons.clear_rounded,
-                          size: 18,
-                          color: _Brand.redText,
+                          size: 20,
+                          color: _TeachOSColors.absentText,
                         ),
                         onPressed: () => setState(() {
                           _fromDate = null;
@@ -983,17 +1038,22 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen>
               ],
             ),
           ),
-          Divider(height: 1, thickness: 1, color: Colors.grey.shade100),
+          Divider(height: 1, thickness: 1, color: _TeachOSColors.border),
           Expanded(
             child: _isLoading
                 ? const Center(
-                    child: CircularProgressIndicator(color: _Brand.teal),
+                    child: CircularProgressIndicator(
+                      color: _TeachOSColors.primary,
+                    ),
                   )
                 : activeStudentIds.isEmpty
                 ? const Center(
                     child: Text(
                       'No records found.',
-                      style: TextStyle(color: Colors.black45),
+                      style: TextStyle(
+                        color: _TeachOSColors.textGrey,
+                        fontSize: 15,
+                      ),
                     ),
                   )
                 : InteractiveScrollGrid(
@@ -1025,8 +1085,8 @@ class InteractiveScrollGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const double rowHeight = 46.0;
-    const double headingHeight = 48.0;
+    const double rowHeight = 50.0;
+    const double headingHeight = 44.0;
 
     return SingleChildScrollView(
       scrollDirection: Axis.vertical,
@@ -1035,25 +1095,30 @@ class InteractiveScrollGrid extends StatelessWidget {
         children: [
           // STICKY SIDE: Student names and dynamic group headers
           Container(
-            decoration: BoxDecoration(
+            decoration: const BoxDecoration(
               border: Border(
-                right: BorderSide(color: Colors.grey.shade200, width: 1.5),
+                right: BorderSide(color: _TeachOSColors.border, width: 1.0),
               ),
             ),
             child: DataTable(
-              headingRowColor: WidgetStateProperty.all(_Brand.tealSurf),
+              headingRowColor: WidgetStateProperty.all(Colors.grey.shade50),
               headingRowHeight: headingHeight,
               dataRowHeight: rowHeight,
               horizontalMargin: 16,
               columnSpacing: 0,
-              border: TableBorder.all(color: Colors.grey.shade100, width: 0.5),
+              border: const TableBorder(
+                horizontalInside: BorderSide(
+                  color: _TeachOSColors.border,
+                  width: 0.5,
+                ),
+              ),
               columns: const [
                 DataColumn(
                   label: Text(
                     'Student Name',
                     style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: _Brand.tealDark,
+                      fontWeight: FontWeight.w600,
+                      color: _TeachOSColors.textGrey,
                       fontSize: 13,
                     ),
                   ),
@@ -1065,11 +1130,15 @@ class InteractiveScrollGrid extends StatelessWidget {
                       ? 'Boys'
                       : (studentId == 'HEADER_GIRLS' ? 'Girls' : 'Unassigned');
                   Color bgSurface = studentId == 'HEADER_BOYS'
-                      ? _Brand.blueSurf
-                      : _Brand.pinkSurf;
+                      ? _TeachOSColors.boyBg
+                      : studentId == 'HEADER_GIRLS'
+                      ? _TeachOSColors.girlBg
+                      : _TeachOSColors.unassignedBg;
                   Color textColor = studentId == 'HEADER_BOYS'
-                      ? _Brand.blueText
-                      : _Brand.pinkText;
+                      ? _TeachOSColors.boyBlue
+                      : studentId == 'HEADER_GIRLS'
+                      ? _TeachOSColors.girlPink
+                      : _TeachOSColors.unassignedText;
 
                   return DataRow(
                     color: WidgetStateProperty.all(bgSurface),
@@ -1078,10 +1147,10 @@ class InteractiveScrollGrid extends StatelessWidget {
                         Text(
                           label,
                           style: TextStyle(
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.bold,
                             color: textColor,
                             fontSize: 12,
-                            letterSpacing: 0.3,
+                            letterSpacing: 0.5,
                           ),
                         ),
                       ),
@@ -1096,7 +1165,8 @@ class InteractiveScrollGrid extends StatelessWidget {
                         studentIdToName[studentId] ?? 'Unknown',
                         style: const TextStyle(
                           fontSize: 13,
-                          color: Colors.black87,
+                          fontWeight: FontWeight.w500,
+                          color: _TeachOSColors.textDark,
                         ),
                       ),
                     ),
@@ -1111,26 +1181,30 @@ class InteractiveScrollGrid extends StatelessWidget {
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: DataTable(
-                headingRowColor: WidgetStateProperty.all(_Brand.tealSurf),
+                headingRowColor: WidgetStateProperty.all(Colors.grey.shade50),
                 headingRowHeight: headingHeight,
                 dataRowHeight: rowHeight,
                 horizontalMargin: 12,
                 columnSpacing: 20,
-                border: TableBorder.all(
-                  color: Colors.grey.shade100,
-                  width: 0.5,
+                border: const TableBorder(
+                  horizontalInside: BorderSide(
+                    color: _TeachOSColors.border,
+                    width: 0.5,
+                  ),
+                  verticalInside: BorderSide(
+                    color: _TeachOSColors.border,
+                    width: 0.5,
+                  ),
                 ),
                 columns: [
                   ...activeDates.map(
                     (date) => DataColumn(
                       label: Center(
                         child: Text(
-                          date.length >= 10
-                              ? date.substring(5, 10)
-                              : date, // Condensed MM-DD view
+                          date.length >= 10 ? date.substring(5, 10) : date,
                           style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: _Brand.tealDark,
+                            fontWeight: FontWeight.w600,
+                            color: _TeachOSColors.textGrey,
                             fontSize: 13,
                           ),
                         ),
@@ -1142,8 +1216,8 @@ class InteractiveScrollGrid extends StatelessWidget {
                       child: Text(
                         'Pres.',
                         style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: _Brand.tealMid,
+                          fontWeight: FontWeight.bold,
+                          color: _TeachOSColors.presentText,
                           fontSize: 13,
                         ),
                       ),
@@ -1154,8 +1228,8 @@ class InteractiveScrollGrid extends StatelessWidget {
                       child: Text(
                         'Abs.',
                         style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: _Brand.redText,
+                          fontWeight: FontWeight.bold,
+                          color: _TeachOSColors.absentText,
                           fontSize: 13,
                         ),
                       ),
@@ -1165,8 +1239,10 @@ class InteractiveScrollGrid extends StatelessWidget {
                 rows: activeStudentIds.map((studentId) {
                   if (studentId.startsWith('HEADER_')) {
                     Color bgSurface = studentId == 'HEADER_BOYS'
-                        ? _Brand.blueSurf
-                        : _Brand.pinkSurf;
+                        ? _TeachOSColors.boyBg
+                        : studentId == 'HEADER_GIRLS'
+                        ? _TeachOSColors.girlBg
+                        : _TeachOSColors.unassignedBg;
                     return DataRow(
                       color: WidgetStateProperty.all(bgSurface),
                       cells: [
@@ -1184,17 +1260,17 @@ class InteractiveScrollGrid extends StatelessWidget {
 
                   final dateCells = activeDates.map((date) {
                     final status = matrixData[studentId]?[date] ?? '-';
-                    Color txtColor = Colors.black38;
+                    Color txtColor = _TeachOSColors.textGrey;
                     Color bgColor = Colors.transparent;
 
                     if (status == 'PRESENT') {
                       presentSum++;
-                      txtColor = _Brand.tealDark;
-                      bgColor = _Brand.tealSurf;
+                      txtColor = _TeachOSColors.presentText;
+                      bgColor = _TeachOSColors.presentBg;
                     } else if (status == 'ABSENT') {
                       absentSum++;
-                      txtColor = _Brand.redText;
-                      bgColor = _Brand.redSurf;
+                      txtColor = _TeachOSColors.absentText;
+                      bgColor = _TeachOSColors.absentBg;
                     }
 
                     return DataCell(
@@ -1208,9 +1284,9 @@ class InteractiveScrollGrid extends StatelessWidget {
                               ? 'A'
                               : '-',
                           style: TextStyle(
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.bold,
                             color: txtColor,
-                            fontSize: 12,
+                            fontSize: 13,
                           ),
                         ),
                       ),
@@ -1225,8 +1301,8 @@ class InteractiveScrollGrid extends StatelessWidget {
                           child: Text(
                             '$presentSum',
                             style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: _Brand.tealDark,
+                              fontWeight: FontWeight.bold,
+                              color: _TeachOSColors.presentText,
                               fontSize: 13,
                             ),
                           ),
@@ -1237,8 +1313,8 @@ class InteractiveScrollGrid extends StatelessWidget {
                           child: Text(
                             '$absentSum',
                             style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: _Brand.redText,
+                              fontWeight: FontWeight.bold,
+                              color: _TeachOSColors.absentText,
                               fontSize: 13,
                             ),
                           ),

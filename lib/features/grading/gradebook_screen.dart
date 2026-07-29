@@ -5,13 +5,17 @@ import './class_gradebook_screen.dart';
 import './archived_gradebook_screen.dart';
 import './curriculum_settings_screen.dart';
 
-// ─── Brand palette (shared with ClassManagementScreen) ────────────────────────
+// ─── Brand palette (Updated to match TeachOS Purple Theme) ───────────────────
 class _Brand {
-  static const tealDark = Color(0xFF085041);
-  static const tealMid = Color(0xFF0F6E56);
-  static const teal = Color(0xFF1D9E75);
-  static const tealSurf = Color(0xFFEAF8F3);
-  static const tealBorder = Color(0xFF9FE1CB);
+  static const primary = Color(0xFF2563EB); // Main purple/indigo from buttons
+  static const primaryLight = Color(
+    0xFFEEECFF,
+  ); // Light purple for badges/pills
+  static const background = Color(0xFFF8F9FB);
+  static const surface = Colors.white;
+  static const textDark = Color(0xFF1E293B);
+  static const textGrey = Color(0xFF64748B);
+  static const border = Color(0xFFF1F5F9);
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -34,10 +38,6 @@ class _GradebookScreenState extends State<GradebookScreen> {
     _loadSections();
   }
 
-  // Only classes belonging to the current school year show up here.
-  // Anything from a prior school year is filtered out by the repo and
-  // surfaces instead on ArchivedGradebookScreen — same rule Class
-  // Management uses for getActiveSections()/getArchivedSections().
   Future<void> _loadSections() async {
     final sections = await _sectionRepo.getActiveSections();
     if (mounted) {
@@ -60,10 +60,12 @@ class _GradebookScreenState extends State<GradebookScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: _Brand.surface,
       appBar: _buildAppBar(),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: _Brand.teal))
+          ? const Center(
+              child: CircularProgressIndicator(color: _Brand.primary),
+            )
           : _sections.isEmpty
           ? _buildEmptyState()
           : _buildList(),
@@ -74,67 +76,47 @@ class _GradebookScreenState extends State<GradebookScreen> {
 
   PreferredSizeWidget _buildAppBar() {
     return AppBar(
-      backgroundColor: Colors.white,
+      backgroundColor: _Brand.surface,
       elevation: 0,
       surfaceTintColor: Colors.transparent,
       titleSpacing: 0,
+      // Removed the heavy bordered container to match the clean design
       leading: IconButton(
-        icon: Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            border: Border.all(color: Colors.grey.shade200),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: const Icon(
-            Icons.arrow_back_rounded,
-            size: 17,
-            color: Colors.black54,
-          ),
-        ),
+        icon: const Icon(Icons.arrow_back, size: 22, color: _Brand.textDark),
         onPressed: () => Navigator.pop(context),
       ),
       title: const Text(
         'Gradebook',
         style: TextStyle(
-          fontWeight: FontWeight.w600,
-          color: Colors.black87,
-          fontSize: 17,
+          fontWeight: FontWeight.bold,
+          color: _Brand.textDark,
+          fontSize: 18,
           letterSpacing: -0.2,
         ),
       ),
-      bottom: PreferredSize(
-        preferredSize: const Size.fromHeight(0.5),
-        child: Divider(
-          height: 0.5,
-          thickness: 0.5,
-          color: Colors.grey.shade200,
-        ),
+      bottom: const PreferredSize(
+        preferredSize: Size.fromHeight(1),
+        child: Divider(height: 1, thickness: 1, color: _Brand.border),
       ),
       actions: [
-        Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: _iconButton(
-            icon: Icons.settings_suggest_outlined,
-            tooltip: 'Curriculum & Grading Setup',
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const CurriculumSettingsScreen(),
-                ),
-              ).then(
-                (_) => _loadSections(),
-              ); // Refresh in case frameworks changed
-            },
-          ),
+        IconButton(
+          icon: const Icon(Icons.settings_outlined, color: _Brand.textDark),
+          tooltip: 'Curriculum & Grading Setup',
+          onPressed: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const CurriculumSettingsScreen(),
+              ),
+            ).then((_) => _loadSections());
+          },
         ),
         Padding(
-          padding: const EdgeInsets.only(right: 12),
-          child: _iconButton(
-            icon: Icons.archive_outlined,
+          padding: const EdgeInsets.only(right: 8),
+          child: IconButton(
+            icon: const Icon(Icons.archive_outlined, color: _Brand.textDark),
             tooltip: 'Archived gradebooks',
-            onTap: () {
+            onPressed: () {
               Navigator.push(
                 context,
                 MaterialPageRoute(
@@ -148,29 +130,6 @@ class _GradebookScreenState extends State<GradebookScreen> {
     );
   }
 
-  Widget _iconButton({
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback onTap,
-  }) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          width: 34,
-          height: 34,
-          decoration: BoxDecoration(
-            border: Border.all(color: Colors.grey.shade200),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(icon, size: 18, color: Colors.black54),
-        ),
-      ),
-    );
-  }
-
   // ── Empty State ────────────────────────────────────────────────────────────
 
   Widget _buildEmptyState() {
@@ -181,34 +140,34 @@ class _GradebookScreenState extends State<GradebookScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 56,
-              height: 56,
+              width: 64,
+              height: 64,
               decoration: BoxDecoration(
-                color: _Brand.tealSurf,
-                borderRadius: BorderRadius.circular(14),
+                color: _Brand.primaryLight,
+                borderRadius: BorderRadius.circular(16),
               ),
               child: const Icon(
                 Icons.calculate_rounded,
-                color: _Brand.tealMid,
-                size: 28,
+                color: _Brand.primary,
+                size: 32,
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
             const Text(
               'No active classes',
               style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: Colors.black87,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: _Brand.textDark,
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             const Text(
               'No classes are set up for this term yet. Add a class first, or check the Archive for past school years.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 13,
-                color: Colors.black45,
+                fontSize: 14,
+                color: _Brand.textGrey,
                 height: 1.5,
               ),
             ),
@@ -223,10 +182,10 @@ class _GradebookScreenState extends State<GradebookScreen> {
   Widget _buildList() {
     return RefreshIndicator(
       onRefresh: _loadSections,
-      color: _Brand.teal,
+      color: _Brand.primary,
       child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        itemCount: _sections.length + 1, // +1 for header
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        itemCount: _sections.length + 1,
         itemBuilder: (context, index) {
           if (index == 0) return _buildListHeader();
           final section = _sections[index - 1];
@@ -238,32 +197,30 @@ class _GradebookScreenState extends State<GradebookScreen> {
 
   Widget _buildListHeader() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 0, 0, 12),
+      padding: const EdgeInsets.only(bottom: 16),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           const Text(
             'This School Year',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 14,
               fontWeight: FontWeight.w600,
-              color: Colors.black38,
-              letterSpacing: 0.7,
+              color: _Brand.textDark,
             ),
           ),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: _Brand.tealSurf,
-              borderRadius: BorderRadius.circular(99),
-              border: Border.all(color: _Brand.tealBorder, width: 0.8),
+              color: _Brand.primaryLight,
+              borderRadius: BorderRadius.circular(20),
             ),
             child: Text(
-              '${_sections.length} ${_sections.length == 1 ? 'class' : 'classes'}',
+              '${_sections.length} ${_sections.length == 1 ? 'Class' : 'Classes'}',
               style: const TextStyle(
-                fontSize: 11,
-                color: _Brand.tealMid,
-                fontWeight: FontWeight.w500,
+                fontSize: 12,
+                color: _Brand.primary,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),
@@ -276,21 +233,21 @@ class _GradebookScreenState extends State<GradebookScreen> {
 
   Widget _buildClassCard(Section section) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 0, 0, 10),
+      padding: const EdgeInsets.only(bottom: 12),
       child: InkWell(
         onTap: () => _openClass(section),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         child: Container(
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.grey.shade200),
+            color: _Brand.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _Brand.border, width: 1.5),
           ),
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(16),
           child: Row(
             children: [
               _buildGradeBadge(section.gradeLevel),
-              const SizedBox(width: 12),
+              const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -298,22 +255,22 @@ class _GradebookScreenState extends State<GradebookScreen> {
                     Text(
                       section.name,
                       style: const TextStyle(
-                        fontSize: 14,
+                        fontSize: 15,
                         fontWeight: FontWeight.w600,
-                        color: Colors.black87,
+                        color: _Brand.textDark,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
                     Row(
                       children: [
-                        Icon(
+                        const Icon(
                           Icons.groups_2_rounded,
-                          size: 13,
-                          color: Colors.black38,
+                          size: 14,
+                          color: _Brand.textGrey,
                         ),
-                        const SizedBox(width: 4),
+                        const SizedBox(width: 6),
                         FutureBuilder<Map<String, int>>(
                           future: _sectionRepo.getGenderCounts(section.id),
                           builder: (context, snap) {
@@ -321,10 +278,11 @@ class _GradebookScreenState extends State<GradebookScreen> {
                                 (snap.data?['males'] ?? 0) +
                                 (snap.data?['females'] ?? 0);
                             return Text(
-                              '$total student${total == 1 ? '' : 's'} enrolled',
+                              '$total student${total == 1 ? '' : 's'}',
                               style: const TextStyle(
-                                fontSize: 12,
-                                color: Colors.black45,
+                                fontSize: 13,
+                                color: _Brand.textGrey,
+                                fontWeight: FontWeight.w500,
                               ),
                             );
                           },
@@ -334,11 +292,10 @@ class _GradebookScreenState extends State<GradebookScreen> {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
               const Icon(
                 Icons.chevron_right_rounded,
-                size: 20,
-                color: Colors.black26,
+                size: 24,
+                color: _Brand.textGrey,
               ),
             ],
           ),
@@ -349,19 +306,19 @@ class _GradebookScreenState extends State<GradebookScreen> {
 
   Widget _buildGradeBadge(int gradeLevel) {
     return Container(
-      width: 42,
-      height: 42,
+      width: 48,
+      height: 48,
       decoration: BoxDecoration(
-        color: _Brand.tealSurf,
-        borderRadius: BorderRadius.circular(10),
+        color: _Brand.primaryLight,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Center(
         child: Text(
           'G$gradeLevel',
           style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: _Brand.tealDark,
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+            color: _Brand.primary,
           ),
         ),
       ),

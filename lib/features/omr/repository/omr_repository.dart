@@ -3,6 +3,7 @@
 import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/database/database_service.dart';
+import '../../grading/repository/gradebook_repository.dart';
 import '../models/omr_models.dart';
 
 class OmrRepository {
@@ -17,6 +18,9 @@ class OmrRepository {
     String? subjectId,
     required int numQuestions,
     required List<String> choiceLabels,
+    required String categoryId,
+    String? subcategoryId,
+    required String periodId,
   }) async {
     final db = await _db.database;
     final id = _uuid.v4();
@@ -29,6 +33,9 @@ class OmrRepository {
       choicesPerQuestion: choiceLabels.length,
       choiceLabels: choiceLabels,
       createdAt: DateTime.now(),
+      categoryId: categoryId,
+      subcategoryId: subcategoryId,
+      periodId: periodId,
     );
     await db.insert('answer_key_sheets', sheet.toMap());
 
@@ -47,6 +54,20 @@ class OmrRepository {
     }
     await batch.commit(noResult: true);
     return id;
+  }
+
+  /// Persists the grade_items id created on a sheet's first confirmed scan
+  /// back onto the sheet itself, so every later scan of the same sheet
+  /// (even in a different app session) reuses that same gradebook task
+  /// instead of creating a duplicate one.
+  Future<void> setSheetGradeItemId(String sheetId, String gradeItemId) async {
+    final db = await _db.database;
+    await db.update(
+      'answer_key_sheets',
+      {'grade_item_id': gradeItemId},
+      where: 'id = ?',
+      whereArgs: [sheetId],
+    );
   }
 
   Future<List<AnswerKeySheet>> getSheets({bool includeArchived = false}) async {
@@ -210,6 +231,7 @@ class OmrRepository {
     required int score,
     required int total,
     required bool needsReview,
+    String? gradeItemId,
     required List<ScanResultDetail> details,
   }) async {
     final db = await _db.database;
@@ -222,6 +244,7 @@ class OmrRepository {
       score: score,
       total: total,
       needsReview: needsReview,
+      gradeItemId: gradeItemId,
       details: details,
     );
 
@@ -234,6 +257,48 @@ class OmrRepository {
       await batch.commit(noResult: true);
     });
     return id;
+  }
+
+  /// Records a scan's score directly into the real gradebook -- a
+  /// `grade_items` row (creating one on first use of a given
+  /// category/subcategory/period combination, reusing it on subsequent
+  /// scans against the same assessment) plus the student's
+  /// `student_grades` entry -- so the score shows up in Class Gradebook /
+  /// Grade Category screens immediately, not just in OMR's own scan
+  /// history. Returns the grade_items id the score was recorded against,
+  /// for saveScanResult()'s gradeItemId to point back to.
+  Future<String> syncScoreToGradebook({
+    required String sectionId,
+    required String categoryId,
+    String? subcategoryId,
+    required String periodId,
+    String? existingItemId,
+    required String itemTitle,
+    required int maxPoints,
+    required String studentId,
+    required int score,
+  }) async {
+    final gradeRepo = GradebookRepository();
+    final itemId = existingItemId ?? _uuid.v4();
+
+    if (existingItemId == null) {
+      await gradeRepo.createGradeItem(
+        id: itemId,
+        sectionId: sectionId,
+        categoryId: categoryId,
+        subcategoryId: subcategoryId,
+        periodId: periodId,
+        title: itemTitle,
+        maxPoints: maxPoints,
+        dateCreated: DateTime.now().toIso8601String(),
+      );
+    }
+
+    await gradeRepo.saveStudentScores([
+      {'student_id': studentId, 'item_id': itemId, 'score_achieved': score},
+    ]);
+
+    return itemId;
   }
 
   Future<List<ScanResult>> getResultsForSheet(String sheetId) async {

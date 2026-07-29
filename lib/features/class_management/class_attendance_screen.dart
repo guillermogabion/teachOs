@@ -3,19 +3,24 @@ import 'package:intl/intl.dart';
 import '../attendance/repository/attendance_repository.dart';
 import 'models/section_model.dart';
 
-class _Brand {
-  static const Color teal = Color(0xFF00897B);
-  static const Color tealSurf = Color(0xFFB2DFDB);
-  static const Color tealMid = Color(0xFF00796B);
-  static const Color tealLight = Color(0xFF80CBC4);
-  static const Color redText = Color(0xFFB00020);
-  static const Color redSurf = Color(0xFFFFEBEE);
-  static const Color redBorder = Color(0xFFEF9A9A);
-  static const Color amberSurf = Color(0xFFFFF8E1);
-  static const Color amberText = Color(0xFFFFA000);
-  static const Color blueSurf = Color(0xFFE3F2FD);
-  static const Color blueText = Color(0xFF1976D2);
+// ─── Reference Design Palette ────────────────────────────────────────────────
+class _AppTheme {
+  static const primary = Color(0xFF2563EB); // Primary Indigo/Purple
+  static const primaryLight = Color(0xFFEEECFF);
+
+  static const background = Color(0xFFF8F9FB);
+  static const surface = Colors.white;
+
+  static const textDark = Color(0xFF1E293B);
+  static const textGrey = Color(0xFF64748B);
+
+  static const presentBg = Color(0xFFF0FDF4);
+  static const presentText = Color(0xFF22C55E);
+
+  static const absentBg = Color(0xFFFEF2F2);
+  static const absentText = Color(0xFFEF4444);
 }
+// ─────────────────────────────────────────────────────────────────────────────
 
 class ClassAttendanceScreen extends StatefulWidget {
   final Section section;
@@ -32,13 +37,13 @@ class _ClassAttendanceScreenState extends State<ClassAttendanceScreen>
   final _attendanceRepo = AttendanceRepository();
   DateTime _selectedDate = DateTime.now();
 
-  // Local state memory map tracking: { student_id : status }
   final Map<int, String> _localAttendanceState = {};
   final Map<int, String> _studentNames = {};
 
-  // Track student IDs segregated by gender
   final List<int> _maleStudentIds = [];
   final List<int> _femaleStudentIds = [];
+
+  String _activeFilter = 'All'; // Matches the pill tabs in the design
 
   bool _isLoading = true;
   bool _hasExistingData = false;
@@ -74,40 +79,23 @@ class _ClassAttendanceScreenState extends State<ClassAttendanceScreen>
 
       bool historicalRecordsFound = false;
       for (var row in dbData) {
-        // 🚨 DEBUG LOGGER: Check your terminal to see exactly what keys/values exist!
-        debugPrint('🚨 DB ROW DATA: $row');
-
         final int studentId = row['student_id'] as int;
         final existingStatus = row['status'] as String?;
 
-        // Extract gender securely, supporting strings, ints, or alternate keys
+        _studentNames[studentId] =
+            row['full_name'] as String? ?? 'Unknown Student';
+
         dynamic rawGenderValue = row['gender'] ?? row['sex'];
         final String rawGender = (rawGenderValue?.toString() ?? '')
             .trim()
             .toUpperCase();
 
-        _studentNames[studentId] =
-            row['full_name'] as String? ?? 'Unknown Student';
-
-        // Robust matching logic (Handles words, letters, and common binary integer formats)
-        if (rawGender == 'FEMALE' ||
-            rawGender == 'F' ||
-            rawGender == '2' ||
-            rawGender == '0') {
+        if (['FEMALE', 'F', '2', '0'].contains(rawGender)) {
           _femaleStudentIds.add(studentId);
-        } else if (rawGender == 'MALE' ||
-            rawGender == 'M' ||
-            rawGender == '1') {
-          _maleStudentIds.add(studentId);
         } else {
-          // Visual warning fallback if parsing failed entirely
-          debugPrint(
-            '⚠️ Warning: Gender unmapped for student $studentId. Value: "$rawGender"',
-          );
           _maleStudentIds.add(studentId);
         }
 
-        // State tracking for logs
         if (existingStatus != null) {
           historicalRecordsFound = true;
           _localAttendanceState[studentId] = existingStatus;
@@ -145,300 +133,264 @@ class _ClassAttendanceScreenState extends State<ClassAttendanceScreen>
         date: dateKey,
         studentStatuses: recordsToSave,
       );
-
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Attendance records committed securely.'),
+          SnackBar(
+            content: const Text('Attendance saved successfully.'),
+            backgroundColor: _AppTheme.primary,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
           ),
         );
         _loadClassRoster();
       }
     } catch (e) {
       debugPrint("Database write failed: $e");
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to save: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
     }
   }
 
-  void _clearDayLogs() async {
-    final dateKey = _selectedDate.toIso8601String().split('T')[0];
+  int get _presentCount =>
+      _localAttendanceState.values.where((s) => s == 'PRESENT').length;
+  int get _absentCount =>
+      _localAttendanceState.values.where((s) => s == 'ABSENT').length;
 
-    try {
-      await _attendanceRepo.deleteSectionAttendance(widget.section.id, dateKey);
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Cleared all attendance markers for this date.'),
-          ),
-        );
-        _loadClassRoster();
-      }
-    } catch (e) {
-      debugPrint("Failed to clear logs: $e");
-    }
+  List<int> get _displayedStudents {
+    List<int> all = [..._maleStudentIds, ..._femaleStudentIds];
+    if (_activeFilter == 'Male') return _maleStudentIds;
+    if (_activeFilter == 'Female') return _femaleStudentIds;
+    return all;
   }
 
   @override
   Widget build(BuildContext context) {
     String formattedDate = DateFormat('MMMM d, yyyy').format(_selectedDate);
 
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        backgroundColor: Colors.white, // Switched to white for a cleaner base
-        appBar: AppBar(
-          backgroundColor: Colors.white,
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-          bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(0.5),
-            child: Divider(
-              height: 0.5,
-              thickness: 0.5,
-              color: Colors.grey.shade200,
-            ),
-          ),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '${widget.section.name} Roll Call',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 18,
-                  color: Colors.black87,
-                  letterSpacing: -0.2,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                'Grade ${widget.section.gradeLevel}',
-                style: const TextStyle(fontSize: 12, color: Colors.black45),
-              ),
-            ],
-          ),
-          actions: [
-            if (_hasExistingData)
-              IconButton(
-                icon: const Icon(
-                  Icons.delete_sweep_rounded,
-                  color: _Brand.redText,
-                ), // Assuming _Brand.redText exists
-                tooltip: 'Wipe Logs for This Day',
-                onPressed: _clearDayLogs,
-              ),
-          ],
+    return Scaffold(
+      backgroundColor: _AppTheme.background,
+      appBar: AppBar(
+        backgroundColor: _AppTheme.background,
+        elevation: 0,
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: _AppTheme.textDark),
+          onPressed: () => Navigator.pop(context),
         ),
-        body: Column(
-          children: [
-            // Dynamic Date Picker Bar Strip
-            Container(
-              color: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
+        title: const Text(
+          'Attendance',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 18,
+            color: _AppTheme.textDark,
+          ),
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.more_vert, color: _AppTheme.textDark),
+            onPressed: () {},
+          ),
+        ],
+      ),
+      body: _isLoading
+          ? const Center(
+              child: CircularProgressIndicator(color: _AppTheme.primary),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 8,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(
-                        Icons.calendar_today_rounded,
-                        size: 16,
-                        color: _Brand.teal,
-                      ),
-                      const SizedBox(width: 8),
                       Text(
-                        formattedDate,
+                        'Grade ${widget.section.gradeLevel} - ${widget.section.name}',
                         style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 15,
-                          color: Colors.black87,
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: _AppTheme.textDark,
                         ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Text(
+                            '$formattedDate • 8:00 AM', // Simulated time matching design
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: _AppTheme.textGrey,
+                            ),
+                          ),
+                          const Spacer(),
+                          GestureDetector(
+                            onTap: () async {
+                              final picked = await showDatePicker(
+                                context: context,
+                                initialDate: _selectedDate,
+                                firstDate: DateTime(2025),
+                                lastDate: DateTime(2030),
+                              );
+                              if (picked != null) {
+                                setState(() => _selectedDate = picked);
+                                _loadClassRoster();
+                              }
+                            },
+                            child: const Icon(
+                              Icons.calendar_today,
+                              size: 16,
+                              color: _AppTheme.primary,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                  InkWell(
-                    onTap: () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: _selectedDate,
-                        firstDate: DateTime(2025),
-                        lastDate: DateTime(2030),
-                        builder: (context, child) => Theme(
-                          data: Theme.of(context).copyWith(
-                            colorScheme: const ColorScheme.light(
-                              primary: _Brand.teal,
-                              onPrimary: Colors.white,
-                              onSurface: Colors.black87,
-                            ),
-                          ),
-                          child: child!,
-                        ),
-                      );
-                      if (picked != null) {
-                        setState(() => _selectedDate = picked);
-                        _loadClassRoster();
-                      }
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      child: Row(
-                        children: const [
-                          Icon(
-                            Icons.edit_calendar_rounded,
-                            size: 14,
-                            color: _Brand.teal,
-                          ),
-                          SizedBox(width: 4),
-                          Text(
-                            'Change',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: _Brand.teal,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // Data Status Notice Badge
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
-              decoration: BoxDecoration(
-                color: _hasExistingData ? _Brand.amberSurf : _Brand.blueSurf,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: _hasExistingData
-                      ? Colors.amber.shade200
-                      : Colors.blue.shade200,
-                  width: 0.8,
                 ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    _hasExistingData
-                        ? Icons.info_outline_rounded
-                        : Icons.lightbulb_outline_rounded,
-                    size: 16,
-                    color: _hasExistingData
-                        ? _Brand.amberText
-                        : _Brand.blueText,
+
+                // Top Summary Cards
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 12,
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _hasExistingData
-                          ? 'Viewing saved attendance. Modifications will overwrite.'
-                          : 'No logs found for this date. Displaying defaults.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: _hasExistingData
-                            ? _Brand.amberText
-                            : _Brand.blueText,
-                        fontWeight: FontWeight.w500,
+                  child: Row(
+                    children: [
+                      _buildSummaryCard(
+                        'Present',
+                        _presentCount.toString(),
+                        _AppTheme.presentBg,
+                        _AppTheme.presentText,
+                      ),
+                      const SizedBox(width: 12),
+                      _buildSummaryCard(
+                        'Absent',
+                        _absentCount.toString(),
+                        _AppTheme.absentBg,
+                        _AppTheme.absentText,
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Pill Tabs
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      _buildPillTab('All'),
+                      _buildPillTab('Male'),
+                      _buildPillTab('Female'),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 8),
+
+                // Student List
+                Expanded(
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      color: _AppTheme.surface,
+                      borderRadius: BorderRadius.only(
+                        topLeft: Radius.circular(24),
+                        topRight: Radius.circular(24),
                       ),
                     ),
+                    child: ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(24, 24, 24, 100),
+                      itemCount: _displayedStudents.length,
+                      itemBuilder: (context, index) {
+                        final studentId = _displayedStudents[index];
+                        final name = _studentNames[studentId] ?? 'Unknown';
+                        final status =
+                            _localAttendanceState[studentId] ?? 'PRESENT';
+
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 20),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 24,
+                                child: Text(
+                                  '${index + 1}',
+                                  style: const TextStyle(
+                                    color: _AppTheme.textGrey,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: _AppTheme.textDark,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                              Row(
+                                children: [
+                                  _buildStatusIcon(
+                                    isActive: status == 'PRESENT',
+                                    icon: Icons.check_circle,
+                                    color: _AppTheme.presentText,
+                                    onTap: () => setState(
+                                      () => _localAttendanceState[studentId] =
+                                          'PRESENT',
+                                    ),
+                                  ),
+                                  const SizedBox(width: 16),
+                                  _buildStatusIcon(
+                                    isActive: status == 'ABSENT',
+                                    icon: Icons.cancel,
+                                    color: _AppTheme.absentText,
+                                    onTap: () => setState(
+                                      () => _localAttendanceState[studentId] =
+                                          'ABSENT',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-
-            const SizedBox(height: 12),
-
-            // Segregated Gender Tabs Header
-            Container(
-              decoration: BoxDecoration(
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: SizedBox(
+          width: double.infinity,
+          height: 56,
+          child: ElevatedButton(
+            onPressed: _commitToDatabase,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _AppTheme.primary,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              elevation: 0,
+            ),
+            child: const Text(
+              'Save Attendance',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
                 color: Colors.white,
-                border: Border(
-                  bottom: BorderSide(color: Colors.grey.shade200, width: 0.8),
-                ),
-              ),
-              child: TabBar(
-                labelColor: _Brand.teal,
-                unselectedLabelColor: Colors.black45,
-                indicatorColor: _Brand.teal,
-                indicatorWeight: 2.5,
-                indicatorSize: TabBarIndicatorSize.tab,
-                labelStyle: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
-                ),
-                tabs: [
-                  Tab(text: 'Male (${_maleStudentIds.length})'),
-                  Tab(text: 'Female (${_femaleStudentIds.length})'),
-                ],
-              ),
-            ),
-
-            // Tab Views for Roster Lists
-            Expanded(
-              child: Container(
-                color: Colors
-                    .grey
-                    .shade50, // Slight off-white for the list background
-                child: _isLoading
-                    ? const Center(
-                        child: CircularProgressIndicator(color: _Brand.teal),
-                      )
-                    : TabBarView(
-                        children: [
-                          _buildAttendanceList(_maleStudentIds),
-                          _buildAttendanceList(_femaleStudentIds),
-                        ],
-                      ),
-              ),
-            ),
-          ],
-        ),
-        bottomNavigationBar: Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border(
-              top: BorderSide(color: Colors.grey.shade200, width: 0.8),
-            ),
-          ),
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              child: ElevatedButton(
-                onPressed: _commitToDatabase,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _Brand.teal,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  minimumSize: const Size.fromHeight(52),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: Text(
-                  _hasExistingData
-                      ? 'Update Saved Attendance'
-                      : 'Save Attendance Record',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
               ),
             ),
           ),
@@ -447,132 +399,80 @@ class _ClassAttendanceScreenState extends State<ClassAttendanceScreen>
     );
   }
 
-  Widget _buildAttendanceList(List<int> studentIds) {
-    if (studentIds.isEmpty) {
-      return const Center(
-        child: Text(
-          'No records found for this category.',
-          style: TextStyle(color: Colors.black45, fontSize: 13),
+  Widget _buildSummaryCard(
+    String label,
+    String value,
+    Color bgColor,
+    Color textColor,
+  ) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(16),
         ),
-      );
-    }
-
-    return ListView.builder(
-      itemCount: studentIds.length,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      itemBuilder: (context, index) {
-        final studentId = studentIds[index];
-        final currentStatus = _localAttendanceState[studentId] ?? 'PRESENT';
-
-        return Container(
-          margin: const EdgeInsets.fromLTRB(0, 0, 0, 10),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.grey.shade200, width: 0.8),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      // Optional: A small avatar or initial block looks great here
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade100,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          (_studentNames[studentId] ?? '?')[0].toUpperCase(),
-                          style: const TextStyle(
-                            color: Colors.black54,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          _studentNames[studentId] ?? 'Unknown Student',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: Colors.black87,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Row(
-                  children: [
-                    _buildStatusButton(
-                      label: 'Present',
-                      isActive: currentStatus == 'PRESENT',
-                      activeBgColor: _Brand.tealSurf,
-                      activeTextColor: _Brand.tealMid,
-                      activeBorderColor: _Brand.tealLight,
-                      onTap: () => setState(
-                        () => _localAttendanceState[studentId] = 'PRESENT',
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    _buildStatusButton(
-                      label: 'Absent',
-                      isActive: currentStatus == 'ABSENT',
-                      activeBgColor: _Brand
-                          .redSurf, // Assuming these exist in your _Brand class
-                      activeTextColor: _Brand.redText,
-                      activeBorderColor: _Brand.redBorder,
-                      onTap: () => setState(
-                        () => _localAttendanceState[studentId] = 'ABSENT',
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+        child: Column(
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                color: textColor.withOpacity(0.8),
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
-        );
-      },
+            const SizedBox(height: 4),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 20,
+                color: textColor,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _buildStatusButton({
-    required String label,
-    required bool isActive,
-    required Color activeBgColor,
-    required Color activeTextColor,
-    required Color activeBorderColor,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(99),
+  Widget _buildPillTab(String title) {
+    final isSelected = _activeFilter == title;
+    return GestureDetector(
+      onTap: () => setState(() => _activeFilter = title),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        margin: const EdgeInsets.only(right: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         decoration: BoxDecoration(
-          color: isActive ? activeBgColor : Colors.white,
-          borderRadius: BorderRadius.circular(99),
-          border: Border.all(
-            color: isActive ? activeBorderColor : Colors.grey.shade200,
-            width: 0.8,
-          ),
+          color: isSelected ? _AppTheme.primary : _AppTheme.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: isSelected ? null : Border.all(color: Colors.grey.shade200),
         ),
         child: Text(
-          label,
+          title,
           style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: isActive ? activeTextColor : Colors.black45,
+            color: isSelected ? Colors.white : _AppTheme.textGrey,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+            fontSize: 13,
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildStatusIcon({
+    required bool isActive,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Icon(
+        icon,
+        size: 24,
+        color: isActive ? color : Colors.grey.shade300,
       ),
     );
   }

@@ -3,12 +3,13 @@ import 'package:flutter/material.dart';
 import './repository/question_bank_repository.dart';
 import '../../services/question_pdf_service.dart';
 
-// ─── Brand Palette ────────────────────────────────────────────────────────────
+// ─── Brand Palette (Updated to match TeachOS Indigo/Purple) ────────────
 class _Brand {
-  static const tealDark = Color(0xFF085041);
-  static const tealMid = Color(0xFF0F6E56);
-  static const teal = Color(0xFF1D9E75);
-  static const tealSurf = Color(0xFFEAF8F3);
+  static const primaryDark = Color(0xFF5352ED); // Darker shade for contrast
+  static const primary = Color(0xFF5352ED); // Main prominent purple
+  static const primarySurf = Color(
+    0xFFF3F2FF,
+  ); // Light background for chips/icons
   static const charcoal = Color(0xFF1F2937);
   static const mutedText = Color(0xFF6B7280);
   static const bgSurface = Color(0xFFF9FAFB);
@@ -43,6 +44,7 @@ class _Bloom {
   ];
 }
 
+// Border radius modified to 8px to match inputs in the screenshot
 InputDecoration _inputDeco(String label, {String? hint}) => InputDecoration(
   labelText: label,
   hintText: hint,
@@ -55,19 +57,19 @@ InputDecoration _inputDeco(String label, {String? hint}) => InputDecoration(
   filled: true,
   fillColor: Colors.white,
   enabledBorder: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(12),
+    borderRadius: BorderRadius.circular(8),
     borderSide: const BorderSide(color: _Brand.border, width: 1.2),
   ),
   focusedBorder: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(12),
-    borderSide: const BorderSide(color: _Brand.teal, width: 1.5),
+    borderRadius: BorderRadius.circular(8),
+    borderSide: const BorderSide(color: _Brand.primary, width: 1.5),
   ),
   errorBorder: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(12),
+    borderRadius: BorderRadius.circular(8),
     borderSide: BorderSide(color: Colors.red.shade300, width: 1.2),
   ),
   focusedErrorBorder: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(12),
+    borderRadius: BorderRadius.circular(8),
     borderSide: BorderSide(color: Colors.red.shade400, width: 1.5),
   ),
 );
@@ -104,12 +106,15 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
     });
   }
 
-  // ─── Quick PDF Export from Card ───
-  Future<void> _exportTopicPdf(QuestionTopic topic) async {
+  // ─── Unified PDF Export & Print ───
+  Future<void> _handlePdfAction(
+    QuestionTopic topic, {
+    required bool isPrint,
+  }) async {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: const Text('Preparing PDF...'),
-        backgroundColor: _Brand.tealMid,
+        backgroundColor: _Brand.primary,
         duration: const Duration(seconds: 1),
       ),
     );
@@ -140,16 +145,25 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
           .toList();
 
       if (!mounted) return;
-      await QuestionPdfService.printQuestionnaire(
-        context: context,
-        topicTitle: topic.title,
-        questions: qMaps,
-      );
+
+      if (isPrint) {
+        await QuestionPdfService.printQuestionnaire(
+          context: context,
+          topicTitle: topic.title,
+          questions: qMaps,
+        );
+      } else {
+        await QuestionPdfService.exportQuestionnaire(
+          context: context,
+          assessmentTitle: topic.title,
+          questions: qMaps,
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Export failed: $e'),
+          content: Text('Action failed: $e'),
           backgroundColor: Colors.red.shade600,
         ),
       );
@@ -163,7 +177,7 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
     final result = await showDialog<QuestionTopic?>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Text(
           existing == null ? 'New Topic' : 'Edit Topic',
           style: const TextStyle(
@@ -188,14 +202,17 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, null),
-            child: const Text('Cancel'),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: _Brand.mutedText),
+            ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: _Brand.tealDark,
+              backgroundColor: _Brand.primary,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(8),
               ),
             ),
             onPressed: () async {
@@ -227,7 +244,7 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: const Text(
           'Delete Topic?',
           style: TextStyle(
@@ -244,7 +261,10 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: _Brand.mutedText),
+            ),
           ),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Colors.red),
@@ -261,7 +281,7 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Topic deleted.'),
-            backgroundColor: _Brand.tealDark,
+            backgroundColor: _Brand.primary,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -286,13 +306,15 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
         ),
       ),
       body: _loadingTopics
-          ? const Center(child: CircularProgressIndicator(color: _Brand.teal))
+          ? const Center(
+              child: CircularProgressIndicator(color: _Brand.primary),
+            )
           : _topics.isEmpty
           ? _buildEmptyState()
           : _buildTopicGrid(),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openTopicDialog(),
-        backgroundColor: _Brand.tealDark,
+        backgroundColor: _Brand.primary,
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add_rounded),
         label: const Text(
@@ -313,13 +335,13 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: const BoxDecoration(
-                color: _Brand.tealSurf,
+                color: _Brand.primarySurf,
                 shape: BoxShape.circle,
               ),
               child: const Icon(
                 Icons.folder_open_rounded,
                 size: 40,
-                color: _Brand.tealMid,
+                color: _Brand.primary,
               ),
             ),
             const SizedBox(height: 16),
@@ -376,7 +398,8 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
             );
             _loadTopics();
           },
-          onExport: () => _exportTopicPdf(topic),
+          onPrint: () => _handlePdfAction(topic, isPrint: true),
+          onShare: () => _handlePdfAction(topic, isPrint: false),
           onEdit: () => _openTopicDialog(existing: topic),
           onDelete: () => _deleteTopic(topic),
         );
@@ -390,7 +413,8 @@ class _TopicCard extends StatelessWidget {
   final QuestionTopic topic;
   final QuestionBankRepository repo;
   final VoidCallback onTap;
-  final VoidCallback onExport;
+  final VoidCallback onPrint;
+  final VoidCallback onShare;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -398,7 +422,8 @@ class _TopicCard extends StatelessWidget {
     required this.topic,
     required this.repo,
     required this.onTap,
-    required this.onExport,
+    required this.onPrint,
+    required this.onShare,
     required this.onEdit,
     required this.onDelete,
   });
@@ -435,12 +460,12 @@ class _TopicCard extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: _Brand.tealSurf,
+                        color: _Brand.primarySurf,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: const Icon(
                         Icons.library_books_rounded,
-                        color: _Brand.tealMid,
+                        color: _Brand.primary,
                         size: 24,
                       ),
                     ),
@@ -453,22 +478,37 @@ class _TopicCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       onSelected: (value) {
-                        if (value == 'export') onExport();
+                        if (value == 'print') onPrint();
+                        if (value == 'share') onShare();
                         if (value == 'edit') onEdit();
                         if (value == 'delete') onDelete();
                       },
                       itemBuilder: (BuildContext context) => [
                         const PopupMenuItem(
-                          value: 'export',
+                          value: 'print',
                           child: Row(
                             children: [
                               Icon(
-                                Icons.picture_as_pdf_rounded,
+                                Icons.print_rounded,
                                 size: 18,
-                                color: _Brand.tealMid,
+                                color: _Brand.primary,
                               ),
                               SizedBox(width: 8),
-                              Text('Export PDF'),
+                              Text('Print PDF'),
+                            ],
+                          ),
+                        ),
+                        const PopupMenuItem(
+                          value: 'share',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.share_rounded,
+                                size: 18,
+                                color: _Brand.primary,
+                              ),
+                              SizedBox(width: 8),
+                              Text('Share PDF'),
                             ],
                           ),
                         ),
@@ -675,7 +715,7 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: const Text(
           'Delete Question?',
           style: TextStyle(
@@ -693,7 +733,10 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: _Brand.mutedText),
+            ),
           ),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Colors.red),
@@ -710,7 +753,7 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
     }
   }
 
-  Future<void> _exportToPdf() async {
+  Future<void> _exportToPdf({required bool isPrint}) async {
     if (_filtered.isEmpty) {
       _showSnack('No questions to export.', isError: true);
       return;
@@ -728,11 +771,19 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
           )
           .toList();
 
-      await QuestionPdfService.printQuestionnaire(
-        context: context,
-        topicTitle: widget.topic.title,
-        questions: qMaps,
-      );
+      if (isPrint) {
+        await QuestionPdfService.printQuestionnaire(
+          context: context,
+          topicTitle: widget.topic.title,
+          questions: qMaps,
+        );
+      } else {
+        await QuestionPdfService.exportQuestionnaire(
+          context: context,
+          assessmentTitle: widget.topic.title,
+          questions: qMaps,
+        );
+      }
     } catch (e) {
       if (mounted) _showSnack('Export failed: $e', isError: true);
     } finally {
@@ -744,9 +795,9 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        backgroundColor: isError ? Colors.red.shade600 : _Brand.tealDark,
+        backgroundColor: isError ? Colors.red.shade600 : _Brand.primary,
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
     );
   }
@@ -764,28 +815,65 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
         elevation: 0,
         iconTheme: const IconThemeData(color: _Brand.charcoal),
         actions: [
-          _isExporting
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 16),
-                    child: SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: _Brand.teal,
-                      ),
-                    ),
+          if (_isExporting)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: _Brand.primary,
                   ),
-                )
-              : IconButton(
-                  icon: const Icon(
-                    Icons.picture_as_pdf_rounded,
-                    color: _Brand.tealDark,
-                  ),
-                  tooltip: 'Export PDF',
-                  onPressed: _exportToPdf,
                 ),
+              ),
+            )
+          else
+            PopupMenuButton<String>(
+              icon: const Icon(
+                Icons.picture_as_pdf_rounded,
+                color: _Brand.primary,
+              ),
+              tooltip: 'Export Options',
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              onSelected: (val) {
+                if (val == 'print') _exportToPdf(isPrint: true);
+                if (val == 'share') _exportToPdf(isPrint: false);
+              },
+              itemBuilder: (ctx) => [
+                const PopupMenuItem(
+                  value: 'print',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.print_rounded,
+                        size: 18,
+                        color: _Brand.primary,
+                      ),
+                      SizedBox(width: 8),
+                      Text('Print PDF'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'share',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.share_rounded,
+                        size: 18,
+                        color: _Brand.primary,
+                      ),
+                      SizedBox(width: 8),
+                      Text('Share PDF'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           const SizedBox(width: 8),
         ],
         bottom: PreferredSize(
@@ -801,7 +889,7 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openQuestionDialog,
-        backgroundColor: _Brand.tealDark,
+        backgroundColor: _Brand.primary,
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add_rounded),
         label: const Text(
@@ -858,9 +946,9 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
           setState(() => _typeFilter = label);
           _applyFilters();
         },
-        selectedColor: _Brand.tealDark,
+        selectedColor: _Brand.primary,
         backgroundColor: _Brand.bgSurface,
-        side: BorderSide(color: active ? _Brand.tealDark : _Brand.border),
+        side: BorderSide(color: active ? _Brand.primary : _Brand.border),
         labelStyle: TextStyle(
           color: active ? Colors.white : _Brand.charcoal,
           fontWeight: FontWeight.w600,
@@ -875,7 +963,9 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
 
   Widget _buildBody() {
     if (_loadingQs) {
-      return const Center(child: CircularProgressIndicator(color: _Brand.teal));
+      return const Center(
+        child: CircularProgressIndicator(color: _Brand.primary),
+      );
     }
     if (_allItems.isEmpty) {
       return _emptyState(
@@ -933,12 +1023,12 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
               height: 32,
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
-                  colors: [_Brand.tealSurf, Colors.white],
+                  colors: [_Brand.primarySurf, Colors.white],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: _Brand.teal.withOpacity(0.2)),
+                border: Border.all(color: _Brand.primary.withOpacity(0.2)),
               ),
               child: Center(
                 child: Text(
@@ -946,7 +1036,7 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: _Brand.tealDark,
+                    color: _Brand.primaryDark,
                   ),
                 ),
               ),
@@ -983,7 +1073,7 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
                           _iconBtn(
                             icon: Icons.edit_rounded,
                             tooltip: 'Edit',
-                            color: _Brand.tealMid,
+                            color: _Brand.primary,
                             onTap: () => _openQuestionDialog(existing: item),
                           ),
                           _iconBtn(
@@ -1101,10 +1191,10 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: const BoxDecoration(
-                color: _Brand.tealSurf,
+                color: _Brand.primarySurf,
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, size: 40, color: _Brand.tealMid),
+              child: Icon(icon, size: 40, color: _Brand.primary),
             ),
             const SizedBox(height: 16),
             Text(
@@ -1364,7 +1454,7 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                                       width: 28,
                                       height: 28,
                                       decoration: BoxDecoration(
-                                        color: _Brand.tealSurf,
+                                        color: _Brand.primarySurf,
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Center(
@@ -1373,7 +1463,7 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                                           style: const TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w700,
-                                            color: _Brand.tealDark,
+                                            color: _Brand.primaryDark,
                                           ),
                                         ),
                                       ),
@@ -1419,13 +1509,13 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                                 onPressed: _addChoice,
                                 icon: const Icon(
                                   Icons.add_rounded,
-                                  color: _Brand.teal,
+                                  color: _Brand.primary,
                                   size: 18,
                                 ),
                                 label: const Text(
                                   'Add Choice',
                                   style: TextStyle(
-                                    color: _Brand.teal,
+                                    color: _Brand.primary,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -1448,10 +1538,12 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                                     if (v) _difficulty.add(d);
                                   });
                                 },
-                                selectedColor: _Brand.tealDark,
+                                selectedColor: _Brand.primaryDark,
                                 backgroundColor: _Brand.bgSurface,
                                 side: BorderSide(
-                                  color: on ? _Brand.tealDark : _Brand.border,
+                                  color: on
+                                      ? _Brand.primaryDark
+                                      : _Brand.border,
                                 ),
                                 labelStyle: TextStyle(
                                   color: on ? Colors.white : _Brand.charcoal,
@@ -1509,13 +1601,13 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                             child: ElevatedButton(
                               onPressed: _saving ? null : _save,
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: _Brand.tealDark,
+                                backgroundColor: _Brand.primary,
                                 foregroundColor: Colors.white,
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 14,
                                 ),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
                               ),
                               child: _saving

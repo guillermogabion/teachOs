@@ -8,10 +8,10 @@ import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 import 'dart:typed_data';
 
-// ─── PDF colour constants ──────────────────────────────────────────────────────
-final _tealDark = PdfColor.fromHex('085041');
-final _tealMid = PdfColor.fromHex('0F6E56');
-final _tealLight = PdfColor.fromHex('EAF8F3');
+// ─── PDF colour constants (Updated to match TeachOS design) ────
+final _primaryDark = PdfColor.fromHex('4A47D4');
+final _primary = PdfColor.fromHex('5B58FF');
+final _primaryLight = PdfColor.fromHex('F3F2FF');
 final _grey = PdfColor.fromHex('6B7280');
 final _border = PdfColor.fromHex('E5E7EB');
 
@@ -105,114 +105,23 @@ class QuestionPdfService {
         header: (ctx) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
-            // School name placeholder + topic title row
-            pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Text(
-                      topicTitle.toUpperCase(),
-                      style: pw.TextStyle(
-                        font: bold,
-                        fontSize: 14,
-                        fontWeight: pw.FontWeight.bold,
-                        color: _tealDark,
-                      ),
-                    ),
-                    pw.Text('Questionnaire', style: styleSmall),
-                  ],
-                ),
-                // ── Answer Sheet Header ──────────────────────────────────────────
-                pw.Container(
-                  padding: const pw.EdgeInsets.all(12),
-                  decoration: pw.BoxDecoration(
-                    border: pw.Border.all(color: _border, width: 1.5),
-                    borderRadius: pw.BorderRadius.circular(8),
-                    color: PdfColor.fromHex('F9FAFB'),
-                  ),
-                  child: pw.Table(
-                    columnWidths: {
-                      0: const pw.FlexColumnWidth(3),
-                      1: const pw.FlexColumnWidth(1.5),
-                      2: const pw.FlexColumnWidth(1.5),
-                    },
-                    children: [
-                      pw.TableRow(
-                        children: [
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.only(
-                              right: 12,
-                              bottom: 8,
-                            ),
-                            child: _labeledLine(
-                              label: 'Name:',
-                              reg: reg,
-                              bold: bold,
-                            ),
-                          ),
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.only(
-                              right: 12,
-                              bottom: 8,
-                            ),
-                            child: _labeledLine(
-                              label: 'Date:',
-                              reg: reg,
-                              bold: bold,
-                            ),
-                          ),
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.only(bottom: 8),
-                            child: _labeledLine(
-                              label: 'Score:',
-                              reg: reg,
-                              bold: bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      pw.TableRow(
-                        children: [
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.only(right: 12),
-                            child: _labeledLine(
-                              label: 'Subject:',
-                              reg: reg,
-                              bold: bold,
-                            ),
-                          ),
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.only(right: 12),
-                            child: _labeledLine(
-                              label: 'Section:',
-                              reg: reg,
-                              bold: bold,
-                            ),
-                          ),
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.only(bottom: 0),
-                            child: _labeledLine(
-                              label: 'Quarter:',
-                              reg: reg,
-                              bold: bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            pw.Text(
+              topicTitle.toUpperCase(),
+              style: pw.TextStyle(
+                font: bold,
+                fontSize: 14,
+                fontWeight: pw.FontWeight.bold,
+                color: _primaryDark,
+              ),
             ),
-            pw.SizedBox(height: 10),
+            pw.Text('Questionnaire', style: styleSmall),
+            pw.SizedBox(height: 12),
 
             // ── Answer Sheet Header ──────────────────────────────────────────
             pw.Container(
-              padding: const pw.EdgeInsets.all(10),
+              padding: const pw.EdgeInsets.all(12),
               decoration: pw.BoxDecoration(
-                border: pw.Border.all(color: _border),
+                border: pw.Border.all(color: _border, width: 1.2),
                 borderRadius: pw.BorderRadius.circular(6),
                 color: PdfColor.fromHex('F9FAFB'),
               ),
@@ -229,7 +138,7 @@ class QuestionPdfService {
                           bold: bold,
                         ),
                       ),
-                      pw.SizedBox(width: 12),
+                      pw.SizedBox(width: 16),
                       pw.Expanded(
                         flex: 1,
                         child: _labeledLine(
@@ -240,7 +149,7 @@ class QuestionPdfService {
                       ),
                     ],
                   ),
-                  pw.SizedBox(height: 8),
+                  pw.SizedBox(height: 10),
                   // Row 2: Section + Date + Quarter
                   pw.Row(
                     children: [
@@ -251,7 +160,7 @@ class QuestionPdfService {
                           bold: bold,
                         ),
                       ),
-                      pw.SizedBox(width: 12),
+                      pw.SizedBox(width: 16),
                       pw.Expanded(
                         child: _labeledLine(
                           label: 'Date:',
@@ -259,7 +168,7 @@ class QuestionPdfService {
                           bold: bold,
                         ),
                       ),
-                      pw.SizedBox(width: 12),
+                      pw.SizedBox(width: 16),
                       pw.Expanded(
                         child: _labeledLine(
                           label: 'Quarter:',
@@ -269,7 +178,7 @@ class QuestionPdfService {
                       ),
                     ],
                   ),
-                  pw.SizedBox(height: 8),
+                  pw.SizedBox(height: 10),
                   // Row 3: Subject + Teacher
                   pw.Row(
                     children: [
@@ -280,7 +189,7 @@ class QuestionPdfService {
                           bold: bold,
                         ),
                       ),
-                      pw.SizedBox(width: 12),
+                      pw.SizedBox(width: 16),
                       pw.Expanded(
                         child: _labeledLine(
                           label: 'Teacher:',
@@ -293,7 +202,7 @@ class QuestionPdfService {
                 ],
               ),
             ),
-            pw.SizedBox(height: 8),
+            pw.SizedBox(height: 12),
 
             // Instructions
             pw.Text('Instructions: $instructions', style: styleItal),
@@ -324,7 +233,6 @@ class QuestionPdfService {
           final q = questions[i];
           final questionText = (q['question_text'] as String?) ?? '';
           final qType = (q['type'] as String?) ?? '';
-          // choices comes from the decoded list (already a List<String> at call site)
           final choices = _parseChoices(q['choices']);
 
           return pw.Padding(
@@ -332,7 +240,6 @@ class QuestionPdfService {
             child: pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                // Question text
                 pw.Row(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
@@ -340,7 +247,7 @@ class QuestionPdfService {
                       width: 22,
                       height: 22,
                       decoration: pw.BoxDecoration(
-                        color: _tealLight,
+                        color: _primaryLight,
                         shape: pw.BoxShape.circle,
                       ),
                       child: pw.Center(
@@ -349,7 +256,7 @@ class QuestionPdfService {
                           style: pw.TextStyle(
                             font: bold,
                             fontSize: 9,
-                            color: _tealDark,
+                            color: _primaryDark,
                           ),
                         ),
                       ),
@@ -358,8 +265,6 @@ class QuestionPdfService {
                     pw.Expanded(child: pw.Text(questionText, style: styleBase)),
                   ],
                 ),
-
-                // Choices (MC or T/F)
                 if ((qType == 'Multiple Choice' || qType == 'True/False') &&
                     choices.isNotEmpty)
                   pw.Padding(
@@ -369,8 +274,6 @@ class QuestionPdfService {
                       children: _buildChoiceRows(choices, styleBold, styleBase),
                     ),
                   ),
-
-                // Answer blank for non-choice types
                 if (qType != 'Multiple Choice' && qType != 'True/False') ...[
                   pw.SizedBox(height: 5),
                   pw.Padding(
@@ -393,7 +296,6 @@ class QuestionPdfService {
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
-  /// Labeled blank line like:  Name: ___________
   static pw.Widget _labeledLine({
     required String label,
     required pw.Font reg,
@@ -425,8 +327,6 @@ class QuestionPdfService {
     );
   }
 
-  /// Parses choices regardless of whether the caller passed a List<String>,
-  /// a JSON string, or null.
   static List<String> _parseChoices(dynamic raw) {
     if (raw == null) return [];
     if (raw is List) return raw.map((e) => e.toString()).toList();

@@ -4,6 +4,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' as sqflite_ffi;
 import 'package:teacheros/core/database/encryption_service.dart';
+import 'package:teacheros/features/lesson_planner/data/local/lesson_planner_db.dart';
 
 class DatabaseService {
   static final DatabaseService instance = DatabaseService._init();
@@ -32,7 +33,7 @@ class DatabaseService {
         path,
         options: OpenDatabaseOptions(
           version:
-              14, // v11: topic-based QB  v12: choices column  v14: OMR answer keys / scan results
+              19, // v11: topic-based QB  v12: choices column  v14: OMR answer keys / scan results  v15: scan_results.grade_item_id  v16: answer_key_sheets grading classification  v17: AI Lesson Planner tables  v18: sections.start_time/end_time (optional class schedule)  v19: sections.schedule_days (which days a class meets)
           onCreate: _createDB,
           onConfigure: _onConfigure,
           onUpgrade: _onUpgrade,
@@ -44,7 +45,7 @@ class DatabaseService {
     return await openDatabase(
       path,
       version:
-          14, // v11: topic-based QB  v12: choices column  v14: OMR answer keys / scan results
+          19, // v11: topic-based QB  v12: choices column  v14: OMR answer keys / scan results  v15: scan_results.grade_item_id  v16: answer_key_sheets grading classification  v17: AI Lesson Planner tables  v18: sections.start_time/end_time (optional class schedule)  v19: sections.schedule_days (which days a class meets)
       password: password,
       onCreate: _createDB,
       onConfigure: _onConfigure,
@@ -332,6 +333,92 @@ class DatabaseService {
     if (oldVersion < 14) {
       await _createOmrTables(db);
     }
+
+    // MIGRATION 14 -> 15: link a scan result back to the real gradebook
+    // entry (grade_items row) it was recorded against, once the OMR scan
+    // flow started writing student_grades directly instead of only
+    // keeping its own isolated scan_results history. Nullable -- older
+    // scans, or scans never attached to an assessment, simply have no
+    // link.
+    if (oldVersion < 15) {
+      final columns = await db.rawQuery('PRAGMA table_info(scan_results)');
+      final columnNames = columns.map((c) => c['name'] as String).toList();
+      if (!columnNames.contains('grade_item_id')) {
+        await db.execute(
+          'ALTER TABLE scan_results ADD COLUMN grade_item_id TEXT REFERENCES grade_items (id) ON DELETE SET NULL',
+        );
+      }
+    }
+
+    // MIGRATION 15 -> 16: an answer key sheet now declares up front which
+    // "kind of grading" it belongs to -- category, optional subcategory,
+    // and grading period -- instead of that being picked over again on
+    // every single scan. grade_item_id is the actual grade_items row,
+    // created lazily on the sheet's first confirmed scan and reused for
+    // every scan after that, so repeated scans of the same sheet don't
+    // create duplicate gradebook tasks. All nullable: existing sheets
+    // created before this migration have no classification until a
+    // teacher edits them to set one.
+    if (oldVersion < 16) {
+      final columns = await db.rawQuery('PRAGMA table_info(answer_key_sheets)');
+      final columnNames = columns.map((c) => c['name'] as String).toList();
+      if (!columnNames.contains('category_id')) {
+        await db.execute(
+          'ALTER TABLE answer_key_sheets ADD COLUMN category_id TEXT REFERENCES grade_categories (id) ON DELETE SET NULL',
+        );
+      }
+      if (!columnNames.contains('subcategory_id')) {
+        await db.execute(
+          'ALTER TABLE answer_key_sheets ADD COLUMN subcategory_id TEXT REFERENCES grade_subcategories (id) ON DELETE SET NULL',
+        );
+      }
+      if (!columnNames.contains('period_id')) {
+        await db.execute(
+          'ALTER TABLE answer_key_sheets ADD COLUMN period_id TEXT REFERENCES academic_periods (id) ON DELETE SET NULL',
+        );
+      }
+      if (!columnNames.contains('grade_item_id')) {
+        await db.execute(
+          'ALTER TABLE answer_key_sheets ADD COLUMN grade_item_id TEXT REFERENCES grade_items (id) ON DELETE SET NULL',
+        );
+      }
+    }
+
+    // MIGRATION 16 -> 17: AI Lesson Planner — adds lesson_plans and
+    // lesson_sections. This was previously written (lesson_planner_db.dart)
+    // but never actually wired into onUpgrade/onCreate, so the tables
+    // never existed on any real device.
+    if (oldVersion < 17) {
+      await runMigrationV17(db);
+    }
+
+    // MIGRATION 17 -> 18: optional per-class schedule. A class (a
+    // `sections` row) can now carry a start_time/end_time so the
+    // dashboard can show "In Progress"/"Upcoming" for today's classes.
+    // Both columns are nullable -- existing classes simply have no
+    // schedule until a teacher sets one via the edit screen.
+    if (oldVersion < 18) {
+      final cols = await db.rawQuery('PRAGMA table_info(sections)');
+      final colNames = cols.map((c) => c['name'] as String).toList();
+      if (!colNames.contains('start_time')) {
+        await db.execute('ALTER TABLE sections ADD COLUMN start_time TEXT;');
+      }
+      if (!colNames.contains('end_time')) {
+        await db.execute('ALTER TABLE sections ADD COLUMN end_time TEXT;');
+      }
+    }
+
+    // MIGRATION 18 -> 19: which days a class meets (whole week, MWF,
+    // T/TH, or a custom set), stored as a comma-separated list of ISO
+    // weekday ints (1=Mon..7=Sun). Empty/NULL means "every day", so
+    // existing classes keep showing up daily until a teacher sets days.
+    if (oldVersion < 19) {
+      final cols = await db.rawQuery('PRAGMA table_info(sections)');
+      final colNames = cols.map((c) => c['name'] as String).toList();
+      if (!colNames.contains('schedule_days')) {
+        await db.execute('ALTER TABLE sections ADD COLUMN schedule_days TEXT;');
+      }
+    }
   }
 
   Future<void> _createOmrTables(Database db) async {
@@ -352,8 +439,16 @@ class DatabaseService {
         choice_labels         TEXT NOT NULL DEFAULT '["A","B","C","D"]',
         created_at            TEXT NOT NULL,
         is_archived           INTEGER NOT NULL DEFAULT 0,
+        category_id           TEXT,
+        subcategory_id        TEXT,
+        period_id             TEXT,
+        grade_item_id         TEXT,
         FOREIGN KEY (section_id) REFERENCES sections (id) ON DELETE SET NULL,
-        FOREIGN KEY (subject_id) REFERENCES subjects (id) ON DELETE SET NULL
+        FOREIGN KEY (subject_id) REFERENCES subjects (id) ON DELETE SET NULL,
+        FOREIGN KEY (category_id) REFERENCES grade_categories (id) ON DELETE SET NULL,
+        FOREIGN KEY (subcategory_id) REFERENCES grade_subcategories (id) ON DELETE SET NULL,
+        FOREIGN KEY (period_id) REFERENCES academic_periods (id) ON DELETE SET NULL,
+        FOREIGN KEY (grade_item_id) REFERENCES grade_items (id) ON DELETE SET NULL
       )
     ''');
 
@@ -392,15 +487,17 @@ class DatabaseService {
     // BubbleScannerService.scanAndDelete).
     await db.execute('''
       CREATE TABLE IF NOT EXISTS scan_results (
-        id           TEXT PRIMARY KEY,
-        sheet_id     TEXT NOT NULL,
-        student_id   TEXT,
-        scanned_at   TEXT NOT NULL,
-        score        INTEGER NOT NULL,
-        total        INTEGER NOT NULL,
-        needs_review INTEGER NOT NULL DEFAULT 0,
+        id            TEXT PRIMARY KEY,
+        sheet_id      TEXT NOT NULL,
+        student_id    TEXT,
+        scanned_at    TEXT NOT NULL,
+        score         INTEGER NOT NULL,
+        total         INTEGER NOT NULL,
+        needs_review  INTEGER NOT NULL DEFAULT 0,
+        grade_item_id TEXT,
         FOREIGN KEY (sheet_id) REFERENCES answer_key_sheets (id) ON DELETE CASCADE,
-        FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE SET NULL
+        FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE SET NULL,
+        FOREIGN KEY (grade_item_id) REFERENCES grade_items (id) ON DELETE SET NULL
       )
     ''');
 
@@ -517,7 +614,7 @@ class DatabaseService {
     });
     await db.execute('''
       CREATE TABLE sections (
-        id TEXT PRIMARY KEY, school_year_id TEXT NOT NULL, framework_id TEXT NOT NULL, grade_level INTEGER NOT NULL, name TEXT NOT NULL, adviser_name TEXT, is_archived INTEGER DEFAULT 0,  
+        id TEXT PRIMARY KEY, school_year_id TEXT NOT NULL, framework_id TEXT NOT NULL, grade_level INTEGER NOT NULL, name TEXT NOT NULL, adviser_name TEXT, is_archived INTEGER DEFAULT 0, start_time TEXT, end_time TEXT, schedule_days TEXT,
         FOREIGN KEY (school_year_id) REFERENCES school_years (id) ON DELETE CASCADE,
         FOREIGN KEY (framework_id) REFERENCES grading_frameworks (id) ON DELETE RESTRICT
       )
@@ -584,6 +681,10 @@ class DatabaseService {
 
     await _createOmrTables(db);
     await _seedDepEdDefaultsIfNeeded(db);
+
+    // Fresh installs get the AI Lesson Planner tables directly instead
+    // of waiting for an onUpgrade pass that will never come.
+    await runMigrationV17(db);
   }
 
   Future close() async {

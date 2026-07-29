@@ -1,3 +1,9 @@
+// android/app/build.gradle.kts
+//
+// This is the FULL file — use it to replace what's currently there,
+// not merge. It restores the plugins {}, flutter {}, and dependencies {}
+// blocks that were dropped, plus the noCompress addition.
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -24,13 +30,23 @@ android {
         applicationId = "com.example.teacheros"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // minSdk = flutter.minSdkVersion
+        minSdk = 26
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         ndk {
             abiFilters += "arm64-v8a"  // or whichever your test device/emulator uses
         }
+    }
+
+    // teachos.gguf must not be deflate-compressed inside the APK:
+    // AssetManager.openFd() (used by ModelAssetChannelHandler.kt) throws
+    // on a compressed zip entry, since a compressed entry has no fixed
+    // byte offset/length to hand back. This also avoids decompression
+    // overhead on every native read.
+    androidResources {
+        noCompress += "gguf"
     }
 
     buildTypes {
@@ -53,4 +69,5 @@ dependencies {
     // is newest when you build this.
     implementation("org.opencv:opencv:4.11.0")
     implementation("org.tensorflow:tensorflow-lite:2.14.0")
+    implementation(files("libs/llama-cpp-dart.aar"))
 }

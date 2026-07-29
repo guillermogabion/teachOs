@@ -2,17 +2,16 @@ import 'package:flutter/material.dart';
 import 'models/student_model.dart';
 import 'repositories/student_repository.dart';
 
-// ─── Brand palette (shared across TeachOS screens) ────────────────────────────
-class _Brand {
-  static const tealDark = Color(0xFF085041);
-  static const tealMid = Color(0xFF0F6E56);
-  static const teal = Color(0xFF1D9E75);
-  static const tealSurf = Color(0xFFEAF8F3);
-  static const tealBorder = Color(0xFF9FE1CB);
-
-  static const amberSurf = Color(0xFFFAEEDA);
-  static const amberText = Color(0xFF854F0B);
-  static const amberBorder = Color(0xFFFAC775);
+// ─── TeachOS Brand Palette ──────────────────────────────────────────────────
+class _TeachOSColors {
+  static const primary = Color(0xFF5352ED); // TeachOS Indigo
+  static const primarySoft = Color(0xFFE4E4FB);
+  static const textDark = Color(0xFF101828);
+  static const textGrey = Color(0xFF667085);
+  static const border = Color(0xFFEAECF0);
+  static const background = Colors.white;
+  static const warning = Color(0xFFF59E0B);
+  static const warningBg = Color(0xFFFEF3C7);
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -89,9 +88,9 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: const ColorScheme.light(
-              primary: _Brand.tealMid,
+              primary: _TeachOSColors.primary,
               onPrimary: Colors.white,
-              onSurface: Colors.black87,
+              onSurface: _TeachOSColors.textDark,
             ),
           ),
           child: child!,
@@ -143,14 +142,14 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
               isEditMode
                   ? 'Record updated successfully!'
                   : 'Student registered successfully!',
-              style: const TextStyle(fontSize: 13),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
             ),
-            backgroundColor: _Brand.tealDark,
+            backgroundColor: _TeachOSColors.textDark,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(10),
             ),
-            margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           ),
         );
         Navigator.pop(context, true);
@@ -164,23 +163,25 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
       barrierDismissible: false,
       builder: (BuildContext context) {
         return AlertDialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(20),
           ),
           title: Row(
             children: const [
               Icon(
                 Icons.warning_amber_rounded,
-                color: _Brand.amberText,
+                color: _TeachOSColors.warning,
                 size: 24,
               ),
               SizedBox(width: 8),
               Text(
                 'Data Already Exists',
                 style: TextStyle(
-                  fontSize: 17,
-                  color: Colors.black87,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 18,
+                  color: _TeachOSColors.textDark,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
             ],
@@ -192,19 +193,22 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
               const Text(
                 'A student matching these details is already in the database:',
                 style: TextStyle(
-                  fontSize: 13,
-                  color: Colors.black54,
+                  fontSize: 14,
+                  color: _TeachOSColors.textGrey,
                   height: 1.4,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: _Brand.amberSurf,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: _Brand.amberBorder, width: 0.8),
+                  color: _TeachOSColors.warningBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: _TeachOSColors.warning.withOpacity(0.3),
+                    width: 1,
+                  ),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -213,27 +217,27 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
                       'Name: ${duplicateRecord.fullName}',
                       style: const TextStyle(
                         fontWeight: FontWeight.w600,
-                        fontSize: 13,
-                        color: _Brand.amberText,
+                        fontSize: 14,
+                        color: _TeachOSColors.textDark,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'Contact: ${duplicateRecord.parentContact}',
                       style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.black54,
+                        fontSize: 13,
+                        color: _TeachOSColors.textGrey,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               const Text(
                 'Is this a different person? If yes, click below to supply unique identifying credentials.',
                 style: TextStyle(
-                  fontSize: 13,
-                  color: Colors.black54,
+                  fontSize: 14,
+                  color: _TeachOSColors.textGrey,
                   height: 1.4,
                 ),
               ),
@@ -244,7 +248,11 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
               onPressed: () => Navigator.of(context).pop(),
               child: const Text(
                 'No, cancel',
-                style: TextStyle(color: Colors.black45, fontSize: 13),
+                style: TextStyle(
+                  color: _TeachOSColors.textGrey,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
             ElevatedButton(
@@ -255,20 +263,20 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
                 });
               },
               style: ElevatedButton.styleFrom(
-                backgroundColor: _Brand.tealMid,
+                backgroundColor: _TeachOSColors.primary,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
+                  horizontal: 16,
+                  vertical: 10,
                 ),
               ),
               child: const Text(
                 'Yes, add new person',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
             ),
           ],
@@ -281,37 +289,41 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
     String label, {
     IconData? icon,
     Color? focusColor,
-    Color? fillColor,
   }) {
-    final activeFocusColor = focusColor ?? _Brand.tealMid;
+    final activeFocusColor = focusColor ?? _TeachOSColors.primary;
     return InputDecoration(
       labelText: label,
-      labelStyle: const TextStyle(fontSize: 13, color: Colors.black45),
+      labelStyle: const TextStyle(fontSize: 14, color: _TeachOSColors.textGrey),
+      floatingLabelStyle: TextStyle(
+        fontSize: 14,
+        color: activeFocusColor,
+        fontWeight: FontWeight.w500,
+      ),
       prefixIcon: icon != null
-          ? Icon(icon, color: activeFocusColor, size: 18)
+          ? Icon(icon, color: _TeachOSColors.textGrey, size: 20)
           : null,
       filled: true,
-      fillColor: fillColor ?? Colors.white,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: _TeachOSColors.border),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: _TeachOSColors.border),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: activeFocusColor, width: 1.2),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: activeFocusColor, width: 1.5),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: Colors.redAccent, width: 0.8),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Colors.redAccent, width: 1),
       ),
       focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: Colors.redAccent, width: 1.2),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Colors.redAccent, width: 1.5),
       ),
     );
   }
@@ -319,50 +331,44 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: _TeachOSColors.background,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: _TeachOSColors.background,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         titleSpacing: 0,
         leading: IconButton(
-          icon: Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              border: Border.all(color: Colors.grey.shade200),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Icon(
-              Icons.arrow_back_rounded,
-              size: 17,
-              color: Colors.black54,
-            ),
+          icon: const Icon(
+            Icons.arrow_back,
+            size: 22,
+            color: _TeachOSColors.textDark,
           ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
           isEditMode ? 'Edit Student Details' : 'Register New Student',
           style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: Colors.black87,
-            letterSpacing: -0.2,
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: _TeachOSColors.textDark,
           ),
         ),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, thickness: 1, color: Colors.grey.shade100),
+          child: Divider(height: 1, thickness: 1, color: _TeachOSColors.border),
         ),
       ),
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 20.0),
+          padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 24.0),
           children: [
             TextFormField(
               controller: _nameController,
-              style: const TextStyle(fontSize: 14, color: Colors.black87),
+              style: const TextStyle(
+                fontSize: 15,
+                color: _TeachOSColors.textDark,
+              ),
               decoration: _buildInputDecoration(
                 'Full Name',
                 icon: Icons.person_outline_rounded,
@@ -376,9 +382,12 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: _Brand.amberSurf,
-                  border: Border.all(color: _Brand.amberBorder, width: 0.8),
-                  borderRadius: BorderRadius.circular(12),
+                  color: _TeachOSColors.warningBg,
+                  border: Border.all(
+                    color: _TeachOSColors.warning.withOpacity(0.3),
+                    width: 1,
+                  ),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -387,32 +396,32 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
                       children: const [
                         Icon(
                           Icons.info_outline_rounded,
-                          color: _Brand.amberText,
-                          size: 18,
+                          color: _TeachOSColors.warning,
+                          size: 20,
                         ),
                         SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             'Verification Details Required',
                             style: TextStyle(
-                              color: _Brand.amberText,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                              color: _TeachOSColors.textDark,
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 16),
                     TextFormField(
                       controller: _middleNameController,
                       style: const TextStyle(
-                        fontSize: 14,
-                        color: Colors.black87,
+                        fontSize: 15,
+                        color: _TeachOSColors.textDark,
                       ),
                       decoration: _buildInputDecoration(
                         'Complete Middle Name',
-                        focusColor: _Brand.amberText,
+                        focusColor: _TeachOSColors.warning,
                       ),
                       validator: (v) => v == null || v.isEmpty
                           ? 'Middle name is required for unique verification'
@@ -424,13 +433,13 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
                       readOnly: true,
                       onTap: _selectBirthdate,
                       style: const TextStyle(
-                        fontSize: 14,
-                        color: Colors.black87,
+                        fontSize: 15,
+                        color: _TeachOSColors.textDark,
                       ),
                       decoration: _buildInputDecoration(
                         'Birthdate (YYYY-MM-DD)',
                         icon: Icons.calendar_today_rounded,
-                        focusColor: _Brand.amberText,
+                        focusColor: _TeachOSColors.warning,
                       ),
                       validator: (v) => v == null || v.isEmpty
                           ? 'Birthdate is required for unique verification'
@@ -444,8 +453,15 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
 
             DropdownButtonFormField<String>(
               value: _selectedGender,
-              style: const TextStyle(fontSize: 14, color: Colors.black87),
+              style: const TextStyle(
+                fontSize: 15,
+                color: _TeachOSColors.textDark,
+              ),
               dropdownColor: Colors.white,
+              icon: const Icon(
+                Icons.keyboard_arrow_down,
+                color: _TeachOSColors.textGrey,
+              ),
               decoration: _buildInputDecoration(
                 'Gender',
                 icon: Icons.wc_rounded,
@@ -461,7 +477,10 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
             const SizedBox(height: 16),
             TextFormField(
               controller: _parentContactController,
-              style: const TextStyle(fontSize: 14, color: Colors.black87),
+              style: const TextStyle(
+                fontSize: 15,
+                color: _TeachOSColors.textDark,
+              ),
               decoration: _buildInputDecoration(
                 'Parent/Guardian Contact',
                 icon: Icons.phone_outlined,
@@ -471,7 +490,10 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
             const SizedBox(height: 16),
             TextFormField(
               controller: _addressController,
-              style: const TextStyle(fontSize: 14, color: Colors.black87),
+              style: const TextStyle(
+                fontSize: 15,
+                color: _TeachOSColors.textDark,
+              ),
               decoration: _buildInputDecoration(
                 'Home Address',
                 icon: Icons.home_outlined,
@@ -479,26 +501,29 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
               maxLines: 2,
             ),
             const SizedBox(height: 32),
-            ElevatedButton(
-              onPressed: _saveStudent,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _Brand.tealMid,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: _saveStudent,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _TeachOSColors.primary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 16),
                 ),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
-              child: Text(
-                isEditMode
-                    ? 'Update Database Record'
-                    : _requireExtraData
-                    ? 'Save Verified Record'
-                    : 'Save Student Record',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
+                child: Text(
+                  isEditMode
+                      ? 'Update Database Record'
+                      : _requireExtraData
+                      ? 'Save Verified Record'
+                      : 'Save Student Record',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ),

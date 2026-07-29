@@ -7,6 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../core/database/database_service.dart';
+import '../../features/class_management/models/section_model.dart';
+import '../grading/repository/gradebook_repository.dart';
+import '../assignments/repository/assignment_repository.dart';
 import 'models/omr_models.dart';
 import 'repository/omr_repository.dart';
 import 'services/bubble_scanner_service.dart';
@@ -78,7 +81,12 @@ class _QuadPainter extends CustomPainter {
 
 class ScanSheetScreen extends StatefulWidget {
   final AnswerKeySheet sheet;
-  const ScanSheetScreen({super.key, required this.sheet});
+  final Section section;
+  const ScanSheetScreen({
+    super.key,
+    required this.sheet,
+    required this.section,
+  });
 
   @override
   State<ScanSheetScreen> createState() => _ScanSheetScreenState();
@@ -103,7 +111,17 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
   static const _readyStreakNeeded = 3;
 
   List<_RosterEntry> _roster = [];
+  bool _rosterLoading = true;
+  String? _rosterError;
   _RosterEntry? _selectedStudent;
+
+  // The sheet's own fixed grading classification resolves to a real
+  // grade_items row lazily, on its first confirmed scan -- every scan
+  // after that (this session or a later one) reuses the same id instead
+  // of creating a duplicate gradebook task. Starts from whatever the
+  // sheet already has recorded (a prior scan in an earlier session).
+  late String? _gradeItemId = widget.sheet.gradeItemId;
+  String? _assessmentLabel;
 
   bool _busy = false;
   ScanOutcome? _lastOutcome;
@@ -117,29 +135,96 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
   void initState() {
     super.initState();
     _loadRoster();
+    _loadAssessmentLabel();
     _initCamera();
   }
 
-  Future<void> _loadRoster() async {
-    if (widget.sheet.sectionId == null) return;
-    final db = await DatabaseService.instance.database;
-    final rows = await db.rawQuery(
-      '''
-      SELECT s.id as id, s.full_name as full_name
-      FROM students s
-      JOIN enrollments e ON e.student_id = s.id
-      WHERE e.section_id = ?
-      ORDER BY s.full_name ASC
-    ''',
-      [widget.sheet.sectionId],
+  /// Resolves the sheet's fixed category/subcategory/period ids into a
+  /// display string, e.g. "Written Works · Quizzes · Quarter 1". Purely
+  /// informational -- classification itself was already decided when the
+  /// sheet was created and isn't editable here.
+  Future<void> _loadAssessmentLabel() async {
+    final categoryId = widget.sheet.categoryId;
+    final periodId = widget.sheet.periodId;
+    if (categoryId == null || periodId == null) return;
+
+    final structure = await GradebookRepository().getGradeStructure(
+      widget.section.id,
     );
+    final periods = await AssignmentRepository().getAvailablePeriods(
+      widget.section.id,
+    );
+
+    String? categoryName;
+    String? subcategoryName;
+    for (final entry in structure) {
+      if (entry.category.id == categoryId) {
+        categoryName = entry.category.name;
+        if (widget.sheet.subcategoryId != null) {
+          for (final sub in entry.subcategories) {
+            if (sub.id == widget.sheet.subcategoryId) {
+              subcategoryName = sub.name as String;
+              break;
+            }
+          }
+        }
+        break;
+      }
+    }
+
+    String? periodName;
+    for (final p in periods) {
+      if (p['id'] == periodId) {
+        periodName = p['name'] as String;
+        break;
+      }
+    }
+
+    if (!mounted || categoryName == null || periodName == null) return;
     setState(() {
-      _roster = rows
-          .map(
-            (r) => _RosterEntry(r['id'].toString(), r['full_name'] as String),
-          )
-          .toList();
+      _assessmentLabel = [
+        categoryName,
+        if (subcategoryName != null) subcategoryName,
+        periodName,
+      ].join(' · ');
     });
+  }
+
+  Future<void> _loadRoster() async {
+    try {
+      final db = await DatabaseService.instance.database;
+      final rows = await db.rawQuery(
+        '''
+        SELECT s.id as id, s.full_name as full_name
+        FROM students s
+        JOIN enrollments e ON e.student_id = s.id
+        WHERE e.section_id = ?
+        ORDER BY s.full_name ASC
+      ''',
+        [widget.section.id],
+      );
+      if (!mounted) return;
+      setState(() {
+        _roster = rows
+            .map(
+              (r) => _RosterEntry(r['id'].toString(), r['full_name'] as String),
+            )
+            .toList();
+        _rosterLoading = false;
+      });
+    } catch (e) {
+      // Fail loud, not silent: without this, a query error leaves _roster
+      // at its default empty list forever, and the only visible symptom
+      // is a Student dropdown that looks mysteriously disabled (Flutter
+      // greys out DropdownButtonFormField whenever items is empty) with no
+      // indication why.
+      debugPrint('OMR roster load failed for section ${widget.section.id}: $e');
+      if (!mounted) return;
+      setState(() {
+        _rosterLoading = false;
+        _rosterError = e.toString();
+      });
+    }
   }
 
   Future<void> _initCamera() async {
@@ -270,12 +355,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
 
   Future<void> _captureAndScan() async {
     if (_cameraController == null || _busy || _capturing) return;
-    if (widget.sheet.sectionId != null && _selectedStudent == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select a student before scanning.')),
-      );
-      return;
-    }
     _capturing = true;
 
     XFile? shot;
@@ -312,12 +391,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
 
   Future<void> _pickAndScan() async {
     if (_busy) return;
-    if (widget.sheet.sectionId != null && _selectedStudent == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select a student before scanning.')),
-      );
-      return;
-    }
 
     final picked = await _picker.pickImage(
       source: ImageSource.gallery,
@@ -384,7 +457,34 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
   Future<void> _confirmSave() async {
     final outcome = _lastOutcome;
     final details = _pendingDetails;
+    final student = _selectedStudent;
     if (outcome == null || details == null) return;
+
+    // Belt-and-suspenders: the Confirm & Save button is already disabled
+    // until a student is picked, but guard here too in case this is ever
+    // called from somewhere else.
+    if (student == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select who this score belongs to.')),
+      );
+      return;
+    }
+
+    // The sheet was created without a grading classification (e.g. one
+    // made before this feature existed). There's nowhere in the gradebook
+    // to file the score, so send the teacher to fix that instead of
+    // silently dropping it or guessing.
+    if (widget.sheet.categoryId == null || widget.sheet.periodId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'This sheet has no grading type set. Edit the sheet to choose '
+            'one before saving scans.',
+          ),
+        ),
+      );
+      return;
+    }
 
     // If the scanner itself flagged this result (e.g. a row-count
     // mismatch caused by a bad crop/warp), don't let a routine tap on
@@ -420,19 +520,47 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
 
     setState(() => _busy = true);
     try {
+      // Write the score into the real gradebook first -- creating the
+      // task (grade_items row) on this sheet's very first confirmed scan,
+      // reusing it (via _gradeItemId) on every scan after that -- so it's
+      // visible in Class Gradebook / Grade Category immediately, not just
+      // in this sheet's own OMR history.
+      final gradeItemId = await _repo.syncScoreToGradebook(
+        sectionId: widget.section.id,
+        categoryId: widget.sheet.categoryId!,
+        subcategoryId: widget.sheet.subcategoryId,
+        periodId: widget.sheet.periodId!,
+        existingItemId: _gradeItemId,
+        itemTitle: widget.sheet.title,
+        maxPoints: widget.sheet.numQuestions,
+        studentId: student.id,
+        score: _lastScore!,
+      );
+
       await _repo.saveScanResult(
         sheetId: widget.sheet.id,
-        studentId: _selectedStudent?.id,
+        studentId: student.id,
         score: _lastScore!,
         total: _lastTotal!,
         needsReview: outcome.needsReview,
+        gradeItemId: gradeItemId,
         details: details,
       );
+
+      // First time this sheet has ever been scored: persist the newly
+      // created task back onto the sheet so every later scan -- this
+      // session or a future one -- reuses it instead of creating a
+      // duplicate gradebook entry.
+      if (_gradeItemId == null) {
+        await _repo.setSheetGradeItemId(widget.sheet.id, gradeItemId);
+        _gradeItemId = gradeItemId;
+      }
+
       if (mounted) {
         setState(() => _saved = true);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Scan saved.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Scan saved to gradebook.')),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -473,9 +601,19 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        title: Text(
-          widget.sheet.title,
-          style: const TextStyle(color: Colors.white),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              widget.sheet.title,
+              style: const TextStyle(color: Colors.white, fontSize: 16),
+            ),
+            Text(
+              widget.section.name,
+              style: const TextStyle(color: Colors.white60, fontSize: 12),
+            ),
+          ],
         ),
         backgroundColor: Colors.black,
         iconTheme: const IconThemeData(color: Colors.white),
@@ -544,7 +682,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
   Widget _buildCameraView() {
     return Column(
       children: [
-        if (widget.sheet.sectionId != null) _buildStudentPicker(),
         Expanded(
           child: _cameraController == null
               ? const Center(
@@ -689,36 +826,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
     );
   }
 
-  Widget _buildStudentPicker() {
-    return Container(
-      color: Colors.black,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: DropdownButtonFormField<_RosterEntry>(
-        value: _selectedStudent,
-        dropdownColor: Colors.grey.shade900,
-        style: const TextStyle(color: Colors.white),
-        decoration: InputDecoration(
-          filled: true,
-          fillColor: Colors.grey.shade900,
-          hintText: 'Select student',
-          hintStyle: const TextStyle(color: Colors.white54),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide.none,
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 4,
-          ),
-        ),
-        items: _roster
-            .map((r) => DropdownMenuItem(value: r, child: Text(r.name)))
-            .toList(),
-        onChanged: (v) => setState(() => _selectedStudent = v),
-      ),
-    );
-  }
-
   Widget _buildResultView() {
     final outcome = _lastOutcome!;
     final pct = _lastTotal! > 0 ? (_lastScore! / _lastTotal! * 100) : 0.0;
@@ -819,6 +926,140 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
                     ),
                   ),
                 ],
+                if (!_saved) ...[
+                  const SizedBox(height: 20),
+                  const Text(
+                    'Save To Gradebook',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Select who this score belongs to.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  ),
+                  const SizedBox(height: 10),
+                  if (_rosterLoading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  else if (_rosterError != null)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: _Brand.redSurf,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: _Brand.redText),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Couldn\'t load students for this class: '
+                            '$_rosterError',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: _Brand.redText,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextButton(
+                            onPressed: () {
+                              setState(() {
+                                _rosterLoading = true;
+                                _rosterError = null;
+                              });
+                              _loadRoster();
+                            },
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+                    )
+                  else if (_roster.isEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.shade50,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.orange.shade200),
+                      ),
+                      child: Text(
+                        'No students are enrolled in ${widget.section.name}. '
+                        'Add students to this class before saving scans.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.orange.shade800,
+                        ),
+                      ),
+                    )
+                  else
+                    DropdownButtonFormField<_RosterEntry>(
+                      value: _selectedStudent,
+                      decoration: InputDecoration(
+                        labelText: 'Student',
+                        filled: true,
+                        fillColor: Colors.grey.shade50,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      items: _roster
+                          .map(
+                            (r) =>
+                                DropdownMenuItem(value: r, child: Text(r.name)),
+                          )
+                          .toList(),
+                      onChanged: (v) => setState(() => _selectedStudent = v),
+                    ),
+                  const SizedBox(height: 10),
+                  // Assessment type was fixed when this sheet was created --
+                  // shown here for confirmation only, not editable per scan.
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade50,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.grey.shade300),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.assignment_outlined,
+                          size: 18,
+                          color: _assessmentLabel == null
+                              ? Colors.grey.shade600
+                              : _Brand.tealDark,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            _assessmentLabel ??
+                                (widget.sheet.categoryId == null
+                                    ? 'No grading type set on this sheet'
+                                    : 'Resolving assessment type…'),
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: _assessmentLabel == null
+                                  ? FontWeight.normal
+                                  : FontWeight.w600,
+                              color: _assessmentLabel == null
+                                  ? Colors.grey.shade600
+                                  : Colors.black87,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 20),
                 const Text(
                   'Question Review',
@@ -863,7 +1104,13 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
               backgroundColor: _Brand.tealMid,
               padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
-            onPressed: _busy ? null : _confirmSave,
+            onPressed:
+                (_busy ||
+                    _selectedStudent == null ||
+                    widget.sheet.categoryId == null ||
+                    widget.sheet.periodId == null)
+                ? null
+                : _confirmSave,
             icon: const Icon(Icons.check_rounded, size: 18),
             label: const FittedBox(
               fit: BoxFit.scaleDown,

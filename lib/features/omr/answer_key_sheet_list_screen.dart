@@ -5,7 +5,7 @@ import 'package:intl/intl.dart';
 import 'models/omr_models.dart';
 import 'repository/omr_repository.dart';
 import 'answer_key_setup_screen.dart';
-import 'scan_sheet_screen.dart';
+import 'select_scan_class_screen.dart';
 import 'item_analysis_screen.dart';
 import 'print_answer_sheets_screen.dart';
 
@@ -213,7 +213,7 @@ class _AnswerKeySheetListScreenState extends State<AnswerKeySheetListScreen> {
                   onPressed: () => Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => ScanSheetScreen(sheet: sheet),
+                      builder: (_) => SelectScanClassScreen(sheet: sheet),
                     ),
                   ),
                   icon: const Icon(Icons.camera_alt_rounded, size: 16),

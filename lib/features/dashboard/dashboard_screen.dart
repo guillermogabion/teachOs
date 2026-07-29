@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import 'package:teacheros/features/demographics/demographic_screen.dart';
 import '../attendance/repository/attendance_repository.dart';
 import '../class_management/class_management_screen.dart';
+import '../class_management/models/section_model.dart';
+import '../class_management/repositories/section_repository.dart';
 import '../student_sis/student_list_screen.dart';
 import '../attendance/attendance_records_screen.dart';
 import '../grading/gradebook_screen.dart';
@@ -12,43 +14,41 @@ import '../assignments/assignment_dashboard_screen.dart';
 import '../toolkit/random_student_picker_screen.dart';
 import '../settings/screens/backup_settings_screen.dart';
 import '../calendar/repository/calendar_repository.dart';
-import 'package:geolocator/geolocator.dart';
-import 'dart:convert';
-import 'package:http/http.dart' as http;
-import 'package:geocoding/geocoding.dart';
 import '../assignments/legacy_assignments_screen.dart';
 import '../omr/answer_key_sheet_list_screen.dart';
+import '../licensing/license_service.dart';
+import '../licensing/license_required_dialog.dart';
+import '../licensing/offline_lock_screen.dart';
+import '../lesson_planner/presentation/form/lesson_planner_form_screen.dart';
+import '../lesson_planner/presentation/form/lesson_planner_entry.dart';
+import 'package:teacheros/ai/generation/llm_runner.dart';
+import 'package:teacheros/ai/ai_service.dart';
+import 'package:teacheros/ai/ai_test_screen.dart';
+import '../question_builder/presentation/lesson_question_gen_screen.dart';
 
-// ─── Brand palette ────────────────────────────────────────────────────────────
+// ─── Updated Brand Palette (Pastels) ──────────────────────────────────────────
 class _Brand {
-  static const tealDark = Color(0xFF085041);
-  static const tealMid = Color(0xFF0F6E56);
-  static const teal = Color(0xFF1D9E75);
-  static const tealLight = Color(0xFF5DCAA5);
-  static const tealSurf = Color(0xFFEAF8F3);
-  static const tealBorder = Color(0xFF9FE1CB);
+  static const greenSurf = Color(0xFFEAF5EF);
+  static const greenText = Color(0xFF1D7846);
 
-  static const blueSurf = Color(0xFFE6F1FB);
-  static const blueText = Color(0xFF185FA5);
+  static const redSurf = Color(0xFFFCEFEF);
+  static const redText = Color(0xFFBD3838);
 
-  static const purpleSurf = Color(0xFFEEEDFE);
-  static const purpleText = Color(0xFF534AB7);
+  static const blueSurf = Color(0xFFF2F4FB);
+  static const blueText = Color(0xFF3358A6);
 
-  static const pinkSurf = Color(0xFFFBEAF0);
-  static const pinkText = Color(0xFF993556);
+  static const purpleSurf = Color(0xFFF3EFFF);
+  static const purpleText = Color(0xFF6B4EE6);
 
-  static const greenSurf = Color(0xFFEAF3DE);
-  static const greenText = Color(0xFF3B6D11);
-
-  static const amberSurf = Color(0xFFFAEEDA);
-  static const amberText = Color(0xFF854F0B);
+  static const amberSurf = Color(0xFFFFF7E6);
+  static const amberText = Color(0xFFD97706);
 
   static const graySurf = Color(0xFFF1EFE8);
   static const grayText = Color(0xFF444441);
 
-  static const redSurf = Color(0xFFFCEBEB);
-  static const redText = Color(0xFFA32D2D);
-  static const redBorder = Color(0xFFF09595);
+  static const textPrimary = Color(0xFF2C3241);
+  static const textSecondary = Color(0xFF7A8294);
+  static const background = Color(0xFFF9FAFB); // Slightly off-white for depth
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -60,24 +60,21 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen>
-    with RestorationMixin<DashboardScreen> {
+    with RestorationMixin<DashboardScreen>, TickerProviderStateMixin {
   final RestorableString _dashboardScreen = RestorableString('');
   final _attendanceRepo = AttendanceRepository();
   int _presentCount = 0;
   int _absentCount = 0;
   bool _loading = true;
-  final _calendarRepo = CalendarRepository();
-  List<Map<String, dynamic>> _todayEvents = [];
-  bool _calendarLoading = true;
+
+  final _sectionRepo = SectionRepository();
+  List<Section> _todaysSections = [];
+  bool _sectionsLoading = true;
 
   DateTime _currentDate = DateTime.now();
+  final OnDeviceLlmRunner _aiTestRunner = LlamaCppLlmRunner();
 
-  // Weather
-  String _weatherCondition = 'Loading...';
-  String _temperature = '--°C';
-  IconData _weatherIcon = Icons.cloud_queue_rounded;
-  bool _weatherLoading = false;
-  String _locationName = 'Detecting location…';
+  bool _showAllActions = false;
 
   @override
   String? get restorationId => 'dashboard_screen';
@@ -91,20 +88,42 @@ class _DashboardScreenState extends State<DashboardScreen>
   void initState() {
     super.initState();
     _fetchStats();
-    _fetchRealWeather();
-    _loadTodayEvents();
+    _loadSections();
+    LicenseService.instance.load();
+    LicenseService.instance.addListener(_onLicenseChanged);
   }
 
-  // ── Data ───────────────────────────────────────────────────────────────────
-  Future<void> _loadTodayEvents() async {
-    final allEvents = await _calendarRepo.getGroupedEvents();
-    final todayStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
+  @override
+  void dispose() {
+    LicenseService.instance.removeListener(_onLicenseChanged);
+    _aiTestRunner.unloadModel();
+    super.dispose();
+  }
 
-    if (mounted) {
-      setState(() {
-        _todayEvents = allEvents[todayStr] ?? [];
-        _calendarLoading = false;
-      });
+  void _onLicenseChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _loadSections() async {
+    try {
+      final sections = await _sectionRepo.getActiveSectionsSortedByTime();
+      // Only keep classes actually scheduled for today's weekday. A class
+      // with no days set (scheduleDays empty) is unrestricted and always
+      // passes -- that's what keeps pre-existing classes showing up daily
+      // until a teacher sets Whole Week / MWF / T-TH / Custom on them.
+      final weekday = _currentDate.weekday;
+      final scheduled = sections
+          .where((s) => s.isScheduledOn(weekday))
+          .toList();
+      if (mounted) {
+        setState(() {
+          _todaysSections = scheduled;
+          _sectionsLoading = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error loading sections for dashboard: $e');
+      if (mounted) setState(() => _sectionsLoading = false);
     }
   }
 
@@ -127,766 +146,618 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
   }
 
-  Future<void> _fetchRealWeather() async {
-    if (_weatherLoading) return;
-    setState(() => _weatherLoading = true);
-
-    try {
-      LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.deniedForever ||
-          permission == LocationPermission.denied) {
-        _setFallbackWeather();
-        return;
-      }
-
-      final position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.low,
-        timeLimit: const Duration(seconds: 10),
-      );
-
-      // Reverse geocode
-      try {
-        final placemarks = await placemarkFromCoordinates(
-          position.latitude,
-          position.longitude,
-        );
-        if (placemarks.isNotEmpty && mounted) {
-          final p = placemarks.first;
-          setState(() {
-            _locationName =
-                '${p.locality ?? p.subAdministrativeArea ?? '?'}, ${p.country ?? ''}';
-          });
-        }
-      } catch (_) {
-        if (mounted) setState(() => _locationName = 'Location unavailable');
-      }
-
-      // Weather API
-      final url = Uri.parse(
-        'https://api.open-meteo.com/v1/forecast'
-        '?latitude=${position.latitude}'
-        '&longitude=${position.longitude}'
-        '&current=temperature_2m,weathercode'
-        '&temperature_unit=celsius',
-      );
-      final response = await http.get(url).timeout(const Duration(seconds: 10));
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final temp = data['current']['temperature_2m'] as num;
-        final code = data['current']['weathercode'] as int;
-        if (mounted) {
-          setState(() {
-            _temperature = '${temp.toStringAsFixed(0)}°C';
-            _weatherCondition = _wmoCodeToLabel(code);
-            _weatherIcon = _wmoCodeToIcon(code);
-            _weatherLoading = false;
-          });
-        }
-      } else {
-        _setFallbackWeather();
-      }
-    } catch (e) {
-      debugPrint('Weather fetch error: $e');
-      _setFallbackWeather();
-    }
-  }
-
-  void _setFallbackWeather() {
-    if (mounted) {
-      setState(() {
-        _temperature = '--°C';
-        _weatherCondition = 'Unavailable';
-        _weatherIcon = Icons.cloud_off_rounded;
-        _weatherLoading = false;
-      });
-    }
-  }
-
-  String _wmoCodeToLabel(int c) {
-    if (c == 0) return 'Clear Sky';
-    if (c <= 2) return 'Partly Cloudy';
-    if (c == 3) return 'Overcast';
-    if (c <= 49) return 'Foggy';
-    if (c <= 59) return 'Drizzle';
-    if (c <= 69) return 'Raining';
-    if (c <= 79) return 'Snowing';
-    if (c <= 82) return 'Rain Showers';
-    if (c <= 84) return 'Hail Showers';
-    if (c <= 99) return 'Thunderstorm';
-    return 'Unknown';
-  }
-
-  IconData _wmoCodeToIcon(int c) {
-    if (c == 0) return Icons.wb_sunny_rounded;
-    if (c <= 2) return Icons.wb_cloudy_rounded;
-    if (c == 3) return Icons.cloud_rounded;
-    if (c <= 49) return Icons.foggy;
-    if (c <= 69) return Icons.grain_rounded;
-    if (c <= 79) return Icons.ac_unit_rounded;
-    if (c <= 82) return Icons.umbrella_rounded;
-    if (c <= 99) return Icons.thunderstorm_rounded;
-    return Icons.cloud_queue_rounded;
-  }
-
-  // ── Date Picker ────────────────────────────────────────────────────────────
-
-  Future<void> _selectDate(BuildContext context) async {
-    final DateTime? picked = await showDatePicker(
-      context: context,
-      initialDate: _currentDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
-      builder: (context, child) => Theme(
-        data: Theme.of(context).copyWith(
-          colorScheme: const ColorScheme.light(
-            primary: _Brand.teal,
-            onPrimary: Colors.white,
-            onSurface: Colors.black87,
-          ),
-        ),
-        child: child!,
-      ),
-    );
-
-    if (picked != null && picked != _currentDate) {
-      setState(() {
-        _currentDate = picked;
-        _loading = true;
-      });
-      _fetchStats();
-    }
-  }
-
-  // ── Quick Access Items ─────────────────────────────────────────────────────
-
   List<_QAItem> get _quickAccessItems => [
     _QAItem(
-      'Class Management',
-      'Classes & Sections',
-      Icons.co_present_rounded,
-      _Brand.amberSurf,
-      _Brand.amberText,
-      const ClassManagementScreen(),
+      title: 'Classes',
+      icon: Icons.school_outlined,
+      iconBg: _Brand.amberSurf,
+      iconColor: _Brand.amberText,
+      screen: const ClassManagementScreen(),
     ),
     _QAItem(
-      'Students',
-      'Student Database',
-      Icons.people_alt_rounded,
-      _Brand.blueSurf,
-      _Brand.blueText,
-      const StudentListScreen(),
+      title: 'AI Quiz',
+      icon: Icons.psychology_outlined,
+      iconBg: _Brand.purpleSurf,
+      iconColor: _Brand.purpleText,
+      screen: LessonQuestionGenScreen(runner: _aiTestRunner),
     ),
     _QAItem(
-      'Attendance',
-      'Daily logs',
-      Icons.check_circle_outline_rounded,
-      _Brand.tealSurf,
-      _Brand.tealMid,
-      const AttendanceRecordsScreen(),
+      title: 'Lesson Plan',
+      icon: Icons.edit_note_outlined,
+      iconBg: _Brand.blueSurf,
+      iconColor: const Color(0xFF2563EB),
+      screen: const LessonPlannerEntry(),
+      feature: 'lesson_planner',
     ),
     _QAItem(
-      'Gradebook',
-      'Class Grades',
-      Icons.menu_book_rounded,
-      _Brand.purpleSurf,
-      _Brand.purpleText,
-      const GradebookScreen(),
+      title: 'Grades',
+      icon: Icons.analytics_outlined,
+      iconBg: _Brand.amberSurf,
+      iconColor: _Brand.amberText,
+      screen: const GradebookScreen(),
+      feature: 'gradebook',
     ),
     _QAItem(
-      'Supplementary', // or 'Legacy Tasks'
-      'Supplementary Assignments',
-      Icons.archive_outlined,
-      _Brand.graySurf,
-      _Brand.grayText,
-      const OldAssignmentScreen(), // <-- Placeholder for the destination screen
+      title: 'Students',
+      icon: Icons.groups_outlined,
+      iconBg: _Brand.blueSurf,
+      iconColor: _Brand.blueText,
+      screen: const StudentListScreen(),
     ),
     _QAItem(
-      'Assessments',
-      'Builder',
-      Icons.assignment_rounded,
-      _Brand.pinkSurf,
-      _Brand.pinkText,
-      const QuestionBankScreen(),
+      title: 'Attendance',
+      icon: Icons.fact_check_outlined,
+      iconBg: _Brand.greenSurf,
+      iconColor: _Brand.greenText,
+      screen: const AttendanceRecordsScreen(),
     ),
     _QAItem(
-      'Scan Answer Sheets',
-      'Camera OMR & Item Analysis',
-      Icons.document_scanner_rounded,
-      _Brand.greenSurf,
-      _Brand.greenText,
-      const AnswerKeySheetListScreen(),
-    ),
-    // _QAItem(
-    //   'Assignments',
-    //   'Hub',
-    //   Icons.assignment_turned_in_rounded,
-    //   _Brand.greenSurf,
-    //   _Brand.greenText,
-    //   const AssignmentHubScreen(),
-    // ),
-    _QAItem(
-      'Calendar',
-      'Events',
-      Icons.calendar_month_rounded,
-      _Brand.blueSurf,
-      _Brand.blueText,
-      const SchoolCalendarScreen(),
+      title: 'Assessments',
+      icon: Icons.task_outlined,
+      iconBg: _Brand.redSurf,
+      iconColor: _Brand.redText,
+      screen: const QuestionBankScreen(),
+      feature: 'assessment',
     ),
     _QAItem(
-      'Random Picker',
-      'Students',
-      Icons.shuffle_rounded,
-      _Brand.tealSurf,
-      _Brand.tealMid,
-      const RandomStudentPickerScreen(),
+      title: 'Scanner',
+      icon: Icons.document_scanner_outlined,
+      iconBg: _Brand.greenSurf,
+      iconColor: _Brand.greenText,
+      screen: const AnswerKeySheetListScreen(),
+      feature: 'omr',
     ),
     _QAItem(
-      'Demographics',
-      'Overview',
-      Icons.pie_chart_outline_rounded,
-      _Brand.purpleSurf,
-      _Brand.purpleText,
-      const StudentDemographicsScreen(),
+      title: 'Calendar',
+      icon: Icons.edit_calendar_outlined,
+      iconBg: _Brand.blueSurf,
+      iconColor: _Brand.blueText,
+      screen: const SchoolCalendarScreen(),
+      feature: 'calendar',
     ),
-
     _QAItem(
-      'Settings',
-      'Backup',
-      Icons.settings_outlined,
-      _Brand.graySurf,
-      _Brand.grayText,
-      const BackupSettingsScreen(),
+      title: 'Picker',
+      icon: Icons.touch_app_outlined,
+      iconBg: _Brand.greenSurf,
+      iconColor: _Brand.greenText,
+      screen: const RandomStudentPickerScreen(),
+    ),
+    _QAItem(
+      title: 'Demographics',
+      icon: Icons.donut_large_outlined,
+      iconBg: _Brand.purpleSurf,
+      iconColor: _Brand.purpleText,
+      screen: const StudentDemographicsScreen(),
+    ),
+    _QAItem(
+      title: 'Settings',
+      icon: Icons.tune_outlined,
+      iconBg: _Brand.graySurf,
+      iconColor: _Brand.grayText,
+      screen: const BackupSettingsScreen(),
     ),
   ];
 
-  // ── Build ──────────────────────────────────────────────────────────────────
-
   @override
   Widget build(BuildContext context) {
+    if (LicenseService.instance.isOfflineLocked) {
+      return const OfflineLockScreen();
+    }
+
     if (_loading) {
       return const Scaffold(
-        backgroundColor: Colors.white,
-        body: Center(child: CircularProgressIndicator(color: _Brand.teal)),
+        backgroundColor: _Brand.background,
+        body: Center(child: CircularProgressIndicator(color: _Brand.greenText)),
       );
     }
 
-    final int total = _presentCount + _absentCount;
-    final double percentage = total > 0 ? (_presentCount / total * 100) : 0.0;
-    final String dateLabel = DateFormat('MMM d, yyyy').format(_currentDate);
-    final String weekday = DateFormat('EEEE').format(_currentDate);
-
     return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: _buildAppBar(),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          setState(() => _currentDate = DateTime.now());
-          _fetchRealWeather();
-          await _fetchStats();
-        },
-        color: _Brand.teal,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildDateHeader(context, dateLabel, weekday),
-              const SizedBox(height: 16),
-              _buildWeatherCard(),
-              const SizedBox(height: 14),
-              _buildTodayEventsCard(),
-              const SizedBox(height: 14),
-              _buildAttendanceMetricCard(total, percentage),
-              const SizedBox(height: 24),
-              _buildSectionLabel('Quick Access'),
-              const SizedBox(height: 12),
-              _buildQuickAccessList(context),
-              const SizedBox(height: 24),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ── AppBar ─────────────────────────────────────────────────────────────────
-
-  PreferredSizeWidget _buildAppBar() {
-    return AppBar(
-      backgroundColor: Colors.white,
-      elevation: 0,
-      surfaceTintColor: Colors.transparent,
-      bottom: PreferredSize(
-        preferredSize: const Size.fromHeight(0.5),
-        child: Divider(
-          height: 0.5,
-          thickness: 0.5,
-          color: Colors.grey.shade200,
-        ),
-      ),
-      title: Padding(
-        padding: const EdgeInsets.only(right: 4),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            // Logo + name
-            Row(
+      backgroundColor: _Brand.background,
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: () async {
+            setState(() => _currentDate = DateTime.now());
+            await _fetchStats();
+            await _loadSections();
+          },
+          color: _Brand.greenText,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: _Brand.tealMid,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Image.asset(
-                    'assets/icon/teachOs_logo.png',
-                    width: 28,
-                    height: 28,
-                    errorBuilder: (context, error, stackTrace) => const Icon(
-                      Icons.gavel_rounded,
-                      color: Colors.teal,
-                      size: 20,
-                    ),
-                  ),
+                _buildHeader(),
+                const SizedBox(height: 28),
+                _buildStatsRow(),
+                const SizedBox(height: 36),
+                _buildSectionTitle(
+                  'Quick Actions',
+                  actionText: _showAllActions ? 'View less' : 'View all',
+                  actionColor: const Color(0xFF2563EB),
+                  onActionTap: () =>
+                      setState(() => _showAllActions = !_showAllActions),
                 ),
-                const SizedBox(width: 9),
-                const Text(
-                  'teachOS',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: Colors.black87,
-                    fontSize: 19,
-                    letterSpacing: -0.3,
-                  ),
-                ),
+                const SizedBox(height: 20),
+                _buildQuickActionsList(),
+                const SizedBox(height: 36),
+                _buildSectionTitle('Today\'s Classes'),
+                const SizedBox(height: 20),
+                _buildTodayClassesList(),
+                const SizedBox(height: 32),
               ],
             ),
-            // Powered by
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: const [
-                Text(
-                  'powered by',
-                  style: TextStyle(
-                    fontSize: 9,
-                    color: Colors.black38,
-                    letterSpacing: 0.4,
-                  ),
-                ),
-                Text(
-                  'XIENTECH',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: _Brand.tealMid,
-                    letterSpacing: 1.0,
-                  ),
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  // ── Date Header ────────────────────────────────────────────────────────────
+  Widget _buildHeader() {
+    final String dateLabel = DateFormat('MMMM d, yyyy').format(_currentDate);
 
-  Widget _buildDateHeader(
-    BuildContext context,
-    String dateLabel,
-    String weekday,
-  ) {
-    return GestureDetector(
-      onTap: () => _selectDate(context),
-      behavior: HitTestBehavior.opaque,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
-                '$dateLabel · $weekday',
-                style: const TextStyle(
-                  fontSize: 18,
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            RichText(
+              text: const TextSpan(
+                style: TextStyle(
+                  fontSize: 22,
                   fontWeight: FontWeight.w600,
-                  color: Colors.black87,
-                  letterSpacing: -0.2,
+                  color: _Brand.textPrimary,
+                  fontFamily: 'Roboto',
                 ),
-              ),
-              const SizedBox(width: 6),
-              const Icon(
-                Icons.calendar_today_rounded,
-                size: 16,
-                color: _Brand.teal,
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: const [
-              Icon(Icons.touch_app_rounded, size: 12, color: _Brand.teal),
-              SizedBox(width: 4),
-              Text(
-                'Tap to change date',
-                style: TextStyle(fontSize: 11, color: _Brand.teal),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Weather Card ───────────────────────────────────────────────────────────
-
-  Widget _buildWeatherCard() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-      decoration: BoxDecoration(
-        color: _Brand.tealSurf,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _Brand.tealBorder, width: 0.8),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _weatherLoading
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: _Brand.tealMid,
-                      ),
-                    )
-                  : Text(
-                      _temperature,
-                      style: const TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w600,
-                        color: _Brand.tealDark,
-                      ),
-                    ),
-              const SizedBox(height: 3),
-              Text(
-                _weatherCondition,
-                style: const TextStyle(fontSize: 13, color: _Brand.tealMid),
-              ),
-              const SizedBox(height: 8),
-              Row(
                 children: [
-                  const Icon(
-                    Icons.location_on_outlined,
-                    size: 13,
-                    color: _Brand.teal,
-                  ),
-                  const SizedBox(width: 3),
-                  Text(
-                    _locationName,
-                    style: const TextStyle(fontSize: 11, color: _Brand.teal),
+                  TextSpan(text: 'teach'),
+                  TextSpan(
+                    text: 'OS',
+                    style: TextStyle(
+                      color: Color(0xFF2563EB),
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ],
               ),
-            ],
-          ),
-          Container(
-            width: 54,
-            height: 54,
-            decoration: const BoxDecoration(
-              color: Color(0xFFC8F0E3),
-              shape: BoxShape.circle,
             ),
-            child: Icon(_weatherIcon, size: 28, color: _Brand.tealMid),
+            const SizedBox(height: 6),
+            Text(
+              'Today • $dateLabel',
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: _Brand.textSecondary,
+              ),
+            ),
+          ],
+        ),
+        Material(
+          color: Colors.white,
+          shape: const CircleBorder(),
+          elevation: 2,
+          shadowColor: Colors.black.withOpacity(0.05),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () => ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('No new notifications')),
+            ),
+            child: Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.grey.shade100),
+              ),
+              child: const Icon(
+                Icons.notifications_outlined,
+                color: _Brand.textPrimary,
+                size: 24,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStatsRow() {
+    return Row(
+      children: [
+        Expanded(
+          child: _statCard(
+            'Present',
+            '$_presentCount',
+            _Brand.greenSurf,
+            _Brand.greenText,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: _statCard(
+            'Absent',
+            '$_absentCount',
+            _Brand.redSurf,
+            _Brand.redText,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: _statCard(
+            'Classes',
+            _sectionsLoading ? '-' : '${_todaysSections.length}',
+            _Brand.blueSurf,
+            _Brand.blueText,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _statCard(String label, String value, Color bg, Color text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: bg.withOpacity(0.4),
+            blurRadius: 8,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: text.withOpacity(0.85),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              color: text,
+            ),
           ),
         ],
       ),
     );
   }
 
-  // Events today
-  Widget _buildTodayEventsCard() {
-    if (_calendarLoading) return const SizedBox.shrink();
-    if (_todayEvents.isEmpty) return const SizedBox.shrink();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildSectionTitle(
+    String title, {
+    String? actionText,
+    Color? actionColor,
+    VoidCallback? onActionTap,
+  }) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            'Today\'s Schedule',
-            style: TextStyle(fontWeight: FontWeight.bold),
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 19,
+            fontWeight: FontWeight.w700,
+            color: _Brand.textPrimary,
+            letterSpacing: -0.3,
+          ),
+        ),
+        if (actionText != null && onActionTap != null)
+          GestureDetector(
+            onTap: onActionTap,
+            behavior: HitTestBehavior.opaque,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 2.0),
+              child: Text(
+                actionText,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: actionColor ?? const Color(0xFF2563EB),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildQuickActionsList() {
+    final allItems = _quickAccessItems;
+    final itemsToDisplay = _showAllActions
+        ? allItems
+        : allItems.take(4).toList();
+
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.fastOutSlowIn,
+      alignment: Alignment.topCenter,
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          spacing: 12,
+          runSpacing: 24,
+          alignment: WrapAlignment.start,
+          children: itemsToDisplay.map((item) {
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final itemWidth =
+                    (MediaQuery.of(context).size.width - 48 - 36) / 4;
+                return SizedBox(
+                  width: itemWidth,
+                  child: _buildQuickActionCard(item),
+                );
+              },
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQuickActionCard(_QAItem item) {
+    return Column(
+      children: [
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => item.screen),
+            ),
+            child: Container(
+              width: 68,
+              height: 68,
+              decoration: BoxDecoration(
+                color: item.iconBg,
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: [
+                  BoxShadow(
+                    color: item.iconBg.withOpacity(0.5),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Icon(item.icon, color: item.iconColor, size: 30),
+            ),
           ),
         ),
         const SizedBox(height: 10),
-        ..._todayEvents.map(
-          (event) => Card(
-            elevation: 0,
-            color: _Brand.tealSurf,
-            margin: const EdgeInsets.fromLTRB(0, 0, 0, 8),
-            child: ListTile(
-              title: Text(
-                event['title'],
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: Text(event['type']),
-              dense: true,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-  // ── Attendance Metric Card ─────────────────────────────────────────────────
-
-  Widget _buildAttendanceMetricCard(int total, double percentage) {
-    final bool hasData = total > 0;
-    final String dateLabel = DateFormat('MMM d').format(_currentDate);
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Top row: label + icon
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Attendance — $dateLabel',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Colors.black54,
-                  letterSpacing: 0.2,
-                ),
-              ),
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: _Brand.tealSurf,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.analytics_outlined,
-                  color: _Brand.tealMid,
-                  size: 20,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          // Big number
-          Text(
-            hasData ? '${percentage.toStringAsFixed(1)}%' : 'No records',
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            item.title,
             style: const TextStyle(
-              fontSize: 30,
+              fontSize: 13,
               fontWeight: FontWeight.w600,
-              color: Colors.black87,
-              height: 1.0,
+              color: _Brand.textPrimary,
+              letterSpacing: -0.2,
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            hasData
-                ? '$_presentCount present out of $total tracked'
-                : 'No attendance logs for this date.',
-            style: const TextStyle(fontSize: 12, color: Colors.black45),
-          ),
-
-          if (hasData) ...[
-            const SizedBox(height: 14),
-
-            // Progress bar
-            ClipRRect(
-              borderRadius: BorderRadius.circular(99),
-              child: LinearProgressIndicator(
-                value: _presentCount / total,
-                minHeight: 5,
-                backgroundColor: Colors.grey.shade100,
-                valueColor: const AlwaysStoppedAnimation<Color>(_Brand.teal),
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Chips
-            Row(
-              children: [
-                _statusChip(
-                  '$_presentCount Present',
-                  _Brand.tealSurf,
-                  _Brand.tealMid,
-                  _Brand.tealLight,
-                ),
-                const SizedBox(width: 8),
-                _statusChip(
-                  '$_absentCount Absent',
-                  _Brand.redSurf,
-                  _Brand.redText,
-                  _Brand.redBorder,
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _statusChip(String label, Color bg, Color text, Color border) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(99),
-        border: Border.all(color: border, width: 0.8),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          color: text,
-          fontWeight: FontWeight.w500,
         ),
-      ),
-    );
-  }
-
-  // ── Section Label ──────────────────────────────────────────────────────────
-
-  Widget _buildSectionLabel(String text) {
-    return Text(
-      text.toUpperCase(),
-      style: TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w600,
-        color: Colors.grey.shade500,
-        letterSpacing: 0.8,
-      ),
-    );
-  }
-
-  // ── Quick Access List ──────────────────────────────────────────────────────
-
-  Widget _buildQuickAccessList(BuildContext context) {
-    final items = _quickAccessItems;
-    return Column(
-      children: [
-        for (int i = 0; i < items.length; i += 2)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(0, 0, 0, 10),
-            child: Row(
-              children: [
-                Expanded(child: _buildQAItem(context, items[i])),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: i + 1 < items.length
-                      ? _buildQAItem(context, items[i + 1])
-                      : const SizedBox(),
-                ),
-              ],
-            ),
-          ),
       ],
     );
   }
 
-  Widget _buildQAItem(BuildContext context, _QAItem item) {
-    return InkWell(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => item.screen),
-        ).then((_) => _fetchStats());
-      },
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        // Tightened horizontal padding from 14 to 10 to yield room to text container
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+  Widget _buildTodayClassesList() {
+    if (_sectionsLoading)
+      return const Center(child: CircularProgressIndicator());
+    if (_todaysSections.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(color: Colors.grey.shade200),
         ),
-        child: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: item.iconBg,
-                borderRadius: BorderRadius.circular(10),
+        child: const Text(
+          'No classes scheduled for today.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: _Brand.textSecondary,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.grey.shade100),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 12,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: ListView.separated(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: _todaysSections.length,
+          separatorBuilder: (context, index) => Divider(
+            height: 1,
+            thickness: 1,
+            color: Colors.grey.shade100,
+            indent: 20,
+            endIndent: 20,
+          ),
+          itemBuilder: (context, index) =>
+              _buildClassListItem(_todaysSections[index]),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClassListItem(Section section) {
+    final status = section.scheduleStatus;
+    final timeLabel = _formatTimeRange(section.startTime, section.endTime);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          // Handle class tap
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 18.0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 4,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: _statusVisual(status).text,
+                  borderRadius: BorderRadius.circular(4),
+                ),
               ),
-              child: Icon(item.icon, color: item.iconColor, size: 18),
-            ),
-            // Tightened column gap spacing from 12 to 8
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Guard long words with a clean scaledown layout to prevent trailing breaks
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      item.title,
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Grade ${section.gradeLevel} - ${section.name}',
                       style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.black87,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: _Brand.textPrimary,
+                        letterSpacing: -0.2,
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    item.subtitle,
-                    style: const TextStyle(fontSize: 11, color: Colors.black45),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.schedule_outlined,
+                          size: 14,
+                          color: _Brand.textSecondary,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          timeLabel,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: _Brand.textSecondary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+              _statusPill(status),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _formatTimeRange(String? start, String? end) {
+    if (start == null || end == null) return 'No time set';
+    return '${_formatHHmmTo12Hour(start)} - ${_formatHHmmTo12Hour(end)}';
+  }
+
+  String _formatHHmmTo12Hour(String hhmm) {
+    final parts = hhmm.split(':');
+    if (parts.length != 2) return hhmm;
+    final h = int.tryParse(parts[0]) ?? 0;
+    final m = int.tryParse(parts[1]) ?? 0;
+    final period = h >= 12 ? 'PM' : 'AM';
+    final h12 = h % 12 == 0 ? 12 : h % 12;
+    return '$h12:${m.toString().padLeft(2, '0')} $period';
+  }
+
+  /// Label + colors for each [ScheduleStatus]. Shared by the pill and the
+  /// list item's left accent bar so they never disagree. This used to only
+  /// branch on inProgress-vs-not, which silently mislabeled Ended and
+  /// No-time-set classes as "Upcoming" -- defeating the point of having a
+  /// distinct default indicator for classes with no schedule set.
+  _StatusVisual _statusVisual(ScheduleStatus status) {
+    switch (status) {
+      case ScheduleStatus.inProgress:
+        return _StatusVisual('In Progress', _Brand.greenSurf, _Brand.greenText);
+      case ScheduleStatus.upcoming:
+        return _StatusVisual('Upcoming', _Brand.purpleSurf, _Brand.purpleText);
+      case ScheduleStatus.ended:
+        return _StatusVisual(
+          'Ended',
+          Colors.grey.shade100,
+          _Brand.textSecondary,
+        );
+      case ScheduleStatus.noSchedule:
+        return _StatusVisual('No time set', _Brand.amberSurf, _Brand.amberText);
+    }
+  }
+
+  Widget _statusPill(ScheduleStatus status) {
+    final visual = _statusVisual(status);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: visual.bg,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        visual.label,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: visual.text,
+          letterSpacing: 0.2,
         ),
       ),
     );
   }
 }
 
-// ── Data model ────────────────────────────────────────────────────────────────
+class _StatusVisual {
+  final String label;
+  final Color bg;
+  final Color text;
+
+  const _StatusVisual(this.label, this.bg, this.text);
+}
 
 class _QAItem {
   final String title;
-  final String subtitle;
   final IconData icon;
   final Color iconBg;
   final Color iconColor;
   final Widget screen;
+  final String? feature;
 
-  const _QAItem(
-    this.title,
-    this.subtitle,
-    this.icon,
-    this.iconBg,
-    this.iconColor,
-    this.screen,
-  );
+  const _QAItem({
+    required this.title,
+    required this.icon,
+    required this.iconBg,
+    required this.iconColor,
+    required this.screen,
+    this.feature,
+  });
 }

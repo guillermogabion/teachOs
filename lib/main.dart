@@ -1,37 +1,83 @@
 import 'dart:async';
+import 'dart:developer' as developer;
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:teacheros/ai/ai_service.dart';
 import 'package:teacheros/core/database/database_service.dart';
 import 'package:teacheros/features/dashboard/dashboard_screen.dart';
 import 'package:teacheros/services/backup_service.dart';
+import 'package:teacheros/ai/ai_engine_test_screen.dart';
+import 'package:teacheros/layout/main_layout.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialize Supabase with error handling
-  try {
-    await Future.any([
-      Supabase.initialize(
-        url: 'https://elzeaiveldahaoquolmz.supabase.co',
-        publishableKey: 'sb_publishable_FV9a7dWbHdOa65wlC6LEOA_cxbFWoEd',
-      ),
-      Future.delayed(const Duration(seconds: 10), () => throw TimeoutException('Supabase init timeout')),
-    ]);
-  } catch (e) {
-    debugPrint('⚠️ Supabase init failed: $e');
-  }
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    _logError('FlutterError', details.exception, details.stack);
+  };
 
-  // Initialize database with error handling
-  try {
-    await Future.any([
-      DatabaseService.instance.database,
-      Future.delayed(const Duration(seconds: 10), () => throw TimeoutException('Database init timeout')),
-    ]);
-  } catch (e) {
-    debugPrint('⚠️ Database init failed: $e');
-  }
+  PlatformDispatcher.instance.onError = (error, stack) {
+    _logError('PlatformDispatcher', error, stack);
+    return true;
+  };
 
-  runApp(const MyApp());
+  await runZonedGuarded(
+    () async {
+      _log('Starting TeacherOS...');
+
+      // Initialize Supabase with error handling
+      try {
+        await Future.any([
+          Supabase.initialize(
+            url: 'https://elzeaiveldahaoquolmz.supabase.co',
+            publishableKey: 'sb_publishable_FV9a7dWbHdOa65wlC6LEOA_cxbFWoEd',
+          ),
+          Future.delayed(
+            const Duration(seconds: 10),
+            () => throw TimeoutException('Supabase init timeout'),
+          ),
+        ]);
+      } catch (e) {
+        _logError('Supabase init', e, null);
+      }
+
+      // Initialize database with error handling
+      try {
+        await Future.any([
+          DatabaseService.instance.database,
+          Future.delayed(
+            const Duration(seconds: 10),
+            () => throw TimeoutException('Database init timeout'),
+          ),
+        ]);
+      } catch (e) {
+        _logError('Database init', e, null);
+      }
+
+      unawaited(AIService.instance.initialize());
+      runApp(const MyApp());
+    },
+    (error, stack) {
+      _logError('Uncaught zone error', error, stack);
+    },
+  );
+}
+
+void _log(String message) {
+  debugPrint('[TeacherOS] $message');
+  developer.log(message, name: 'TeacherOS');
+}
+
+void _logError(String source, Object error, StackTrace? stack) {
+  final stackText = stack?.toString();
+  debugPrint('[TeacherOS][$source] $error');
+  if (stackText != null && stackText.isNotEmpty) {
+    debugPrint(stackText);
+  }
+  developer.log('$source: $error', name: 'TeacherOS', stackTrace: stack);
 }
 
 class MyApp extends StatelessWidget {
@@ -48,6 +94,7 @@ class MyApp extends StatelessWidget {
         useMaterial3: true,
       ),
       home: const AutoSyncWrapper(),
+      // home: const AIEngineTestScreen(),
     );
   }
 }
@@ -55,7 +102,6 @@ class MyApp extends StatelessWidget {
 class _AutoSyncWrapperState extends State<AutoSyncWrapper>
     with WidgetsBindingObserver {
   Timer? _syncTimer;
-  bool _initialized = false;
 
   @override
   void initState() {
@@ -71,11 +117,9 @@ class _AutoSyncWrapperState extends State<AutoSyncWrapper>
     try {
       debugPrint('🔄 Starting background initialization...');
       await _syncAfterDbReady();
-      if (mounted) setState(() => _initialized = true);
       debugPrint('✅ Background initialization complete');
     } catch (e) {
       debugPrint('⚠️ Background init error (non-fatal): $e');
-      if (mounted) setState(() => _initialized = true);
     }
   }
 
@@ -129,7 +173,7 @@ class _AutoSyncWrapperState extends State<AutoSyncWrapper>
   }
 
   @override
-  Widget build(BuildContext context) => const DashboardScreen();
+  Widget build(BuildContext context) => const MainLayout();
 }
 
 // ✅ Don't forget to keep the StatefulWidget class itself

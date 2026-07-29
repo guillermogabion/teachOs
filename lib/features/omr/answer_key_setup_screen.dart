@@ -1,6 +1,9 @@
 // lib/features/omr/answer_key_setup_screen.dart
 
 import 'package:flutter/material.dart';
+import '../../features/class_management/models/section_model.dart';
+import '../../features/class_management/repositories/section_repository.dart';
+import 'grading_classification_picker.dart';
 import 'models/omr_models.dart';
 import 'repository/omr_repository.dart';
 
@@ -27,6 +30,7 @@ class AnswerKeySetupScreen extends StatefulWidget {
 
 class _AnswerKeySetupScreenState extends State<AnswerKeySetupScreen> {
   final _repo = OmrRepository();
+  final _sectionRepo = SectionRepository();
 
   String? _sheetId;
   AnswerKeySheet? _sheet;
@@ -40,6 +44,20 @@ class _AnswerKeySetupScreenState extends State<AnswerKeySetupScreen> {
   int _newNumQuestions = 20;
   List<String> _newChoiceLabels = ['A', 'B', 'C', 'D'];
 
+  // Which class this sheet is for, and what kind of grading it counts
+  // toward -- both decided once here at creation, not re-asked on every
+  // scan. The class also supplies which framework's categories/periods
+  // the classification picker below shows.
+  List<Section> _activeSections = [];
+  String? _selectedSectionId;
+  GradingClassificationValue? _classification;
+  bool _sectionsLoading = true;
+
+  bool get _canCreate =>
+      _titleController.text.trim().isNotEmpty &&
+      _selectedSectionId != null &&
+      (_classification?.isComplete ?? false);
+
   @override
   void initState() {
     super.initState();
@@ -48,7 +66,17 @@ class _AnswerKeySetupScreenState extends State<AnswerKeySetupScreen> {
       _loadSheet();
     } else {
       _loading = false;
+      _loadActiveSections();
     }
+  }
+
+  Future<void> _loadActiveSections() async {
+    final sections = await _sectionRepo.getActiveSections();
+    if (!mounted) return;
+    setState(() {
+      _activeSections = sections;
+      _sectionsLoading = false;
+    });
   }
 
   Future<void> _loadSheet() async {
@@ -65,11 +93,16 @@ class _AnswerKeySetupScreenState extends State<AnswerKeySetupScreen> {
   }
 
   Future<void> _createSheet() async {
-    if (_titleController.text.trim().isEmpty) return;
+    if (!_canCreate) return;
+    final classification = _classification!;
     final id = await _repo.createSheet(
       title: _titleController.text.trim(),
+      sectionId: _selectedSectionId!,
       numQuestions: _newNumQuestions,
       choiceLabels: _newChoiceLabels,
+      categoryId: classification.categoryId!,
+      subcategoryId: classification.subcategoryId,
+      periodId: classification.periodId!,
     );
     setState(() => _sheetId = id);
     await _loadSheet();
@@ -223,7 +256,72 @@ class _AnswerKeySetupScreenState extends State<AnswerKeySetupScreen> {
             hintText: 'e.g. Grade 6 Math - Quarter 1 Quiz',
             border: OutlineInputBorder(),
           ),
+          onChanged: (_) => setState(() {}),
         ),
+        const SizedBox(height: 20),
+        const Text('Class', style: TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
+        Text(
+          'Only active classes can be picked. This also decides which '
+          'grading categories and periods show up below.',
+          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+        ),
+        const SizedBox(height: 8),
+        _sectionsLoading
+            ? const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Center(
+                  child: SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              )
+            : DropdownButtonFormField<String>(
+                value: _selectedSectionId,
+                decoration: const InputDecoration(border: OutlineInputBorder()),
+                hint: const Text('Select a class'),
+                items: _activeSections
+                    .map(
+                      (s) => DropdownMenuItem(value: s.id, child: Text(s.name)),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  setState(() {
+                    _selectedSectionId = v;
+                    _classification = null; // framework may differ
+                  });
+                },
+              ),
+        if (!_sectionsLoading && _activeSections.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'No active classes for this school year. Add one before '
+              'creating an answer key sheet.',
+              style: TextStyle(fontSize: 12, color: Colors.orange.shade800),
+            ),
+          ),
+        if (_selectedSectionId != null) ...[
+          const SizedBox(height: 20),
+          const Text(
+            'What kind of grading is this?',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Decided once here -- scanning this sheet later will only ask '
+            'who the score belongs to.',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          ),
+          const SizedBox(height: 8),
+          GradingClassificationPicker(
+            key: ValueKey(_selectedSectionId),
+            sectionId: _selectedSectionId!,
+            onChanged: (v) => setState(() => _classification = v),
+          ),
+        ],
         const SizedBox(height: 20),
         const Text(
           'Number of questions',
@@ -284,7 +382,7 @@ class _AnswerKeySetupScreenState extends State<AnswerKeySetupScreen> {
               borderRadius: BorderRadius.circular(14),
             ),
           ),
-          onPressed: _createSheet,
+          onPressed: _canCreate ? _createSheet : null,
           child: const Text('Create Sheet'),
         ),
       ],

@@ -5,33 +5,18 @@ import 'repositories/enrollment_repository.dart';
 import 'enroll_students_screen.dart';
 import 'class_attendance_screen.dart';
 
-// ─── Brand palette (shared across TeachOS screens) ────────────────────────────
-class _Brand {
-  static const tealDark = Color(0xFF085041);
-  static const tealMid = Color(0xFF0F6E56);
-  static const teal = Color(0xFF1D9E75);
-  static const tealLight = Color(0xFF5DCAA5);
-  static const tealSurf = Color(0xFFEAF8F3);
-  static const tealBorder = Color(0xFF9FE1CB);
-
-  static const blueSurf = Color(0xFFE6F1FB);
-  static const blueText = Color(0xFF185FA5);
-  static const blueDark = Color(0xFF0C447C);
-  static const blueBorder = Color(0xFFB5D4F4);
-  static const blueMid = Color(0xFF378ADD);
-
-  static const pinkSurf = Color(0xFFFBEAF0);
-  static const pinkText = Color(0xFF993556);
-  static const pinkBorder = Color(0xFFF4C0D1);
-  static const pinkMid = Color(0xFFD4537E);
-
-  static const amberSurf = Color(0xFFFAEEDA);
-  static const amberText = Color(0xFF854F0B);
-  static const amberBorder = Color(0xFFFAC775);
-
-  static const redSurf = Color(0xFFFCEBEB);
-  static const redText = Color(0xFFA32D2D);
-  static const redBorder = Color(0xFFF09595);
+// ─── Reference Design Palette ────────────────────────────────────────────────
+class _AppTheme {
+  static const primary = Color(0xFF2563EB);
+  static const primaryLight = Color(0xFFEEECFF);
+  static const background = Color(0xFFF8F9FB);
+  static const surface = Colors.white;
+  static const textDark = Color(0xFF1E293B);
+  static const textGrey = Color(0xFF64748B);
+  static const warning = Color(0xFFF59E0B);
+  static const warningLight = Color(0xFFFFFBEB);
+  static const error = Color(0xFFEF4444);
+  static const errorLight = Color(0xFFFEF2F2);
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -121,16 +106,21 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        backgroundColor: _AppTheme.surface,
         title: const Text(
           'Unenroll student',
-          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 17),
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 18,
+            color: _AppTheme.textDark,
+          ),
         ),
         content: Text(
           'Remove "${student.fullName}" from ${widget.section.name}?\n\n'
           'Their records will be kept but they won\'t appear in this class.',
           style: const TextStyle(
             fontSize: 14,
-            color: Colors.black54,
+            color: _AppTheme.textGrey,
             height: 1.5,
           ),
         ),
@@ -139,12 +129,15 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text(
               'Cancel',
-              style: TextStyle(color: Colors.black45),
+              style: TextStyle(
+                color: _AppTheme.textGrey,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: _Brand.amberText,
+              backgroundColor: _AppTheme.warning,
               foregroundColor: Colors.white,
               elevation: 0,
               shape: RoundedRectangleBorder(
@@ -153,7 +146,10 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Unenroll'),
+            child: const Text(
+              'Unenroll',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
           ),
         ],
       ),
@@ -163,11 +159,12 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
 
     final authenticated = await _authenticate();
     if (!authenticated) {
-      if (mounted)
+      if (mounted) {
         _showSnackBar(
           'Authentication failed. Student was not unenrolled.',
           isWarning: true,
         );
+      }
       return;
     }
 
@@ -183,11 +180,14 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
   void _showSnackBar(String message, {bool isWarning = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message, style: const TextStyle(fontSize: 13)),
-        backgroundColor: isWarning ? _Brand.amberText : _Brand.tealDark,
+        content: Text(
+          message,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+        ),
+        backgroundColor: isWarning ? _AppTheme.warning : _AppTheme.primary,
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        margin: const EdgeInsets.fromLTRB(24, 0, 24, 24),
       ),
     );
   }
@@ -197,13 +197,14 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: _AppTheme.background,
       appBar: _buildAppBar(),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: _Brand.teal))
+          ? const Center(
+              child: CircularProgressIndicator(color: _AppTheme.primary),
+            )
           : Column(
               children: [
-                _buildStatsRow(),
                 Expanded(
                   child: TabBarView(
                     controller: _tabController,
@@ -215,6 +216,7 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
                 ),
               ],
             ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
       floatingActionButton: _buildFAB(),
     );
   }
@@ -223,274 +225,80 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
 
   PreferredSizeWidget _buildAppBar() {
     return AppBar(
-      backgroundColor: Colors.white,
+      backgroundColor: _AppTheme.background,
       elevation: 0,
-      surfaceTintColor: Colors.transparent,
-      titleSpacing: 0,
+      centerTitle: true,
       leading: IconButton(
-        icon: Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            border: Border.all(color: Colors.grey.shade200),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: const Icon(
-            Icons.arrow_back_rounded,
-            size: 17,
-            color: Colors.black54,
-          ),
-        ),
+        icon: const Icon(Icons.arrow_back, color: _AppTheme.textDark),
         onPressed: () => Navigator.pop(context),
       ),
       title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Text(
             widget.section.name,
             style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: Colors.black87,
-              letterSpacing: -0.2,
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: _AppTheme.textDark,
             ),
           ),
           Text(
-            'Grade ${widget.section.gradeLevel} roster',
-            style: const TextStyle(fontSize: 11, color: Colors.black38),
+            'Grade ${widget.section.gradeLevel} Roster',
+            style: const TextStyle(
+              fontSize: 12,
+              color: _AppTheme.textGrey,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ],
       ),
       actions: [
-        Padding(
-          padding: const EdgeInsets.only(right: 14),
-          child: GestureDetector(
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) =>
-                      ClassAttendanceScreen(section: widget.section),
-                ),
-              ).then((_) => _loadRoster());
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                color: _Brand.tealSurf,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: _Brand.tealBorder, width: 0.8),
+        IconButton(
+          icon: const Icon(Icons.fact_check_outlined, color: _AppTheme.primary),
+          tooltip: 'Take Attendance',
+          onPressed: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ClassAttendanceScreen(section: widget.section),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: const [
-                  Icon(
-                    Icons.fact_check_rounded,
-                    size: 15,
-                    color: _Brand.tealMid,
-                  ),
-                  SizedBox(width: 6),
-                  Text(
-                    'Take attendance',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: _Brand.tealDark,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+            ).then((_) => _loadRoster());
+          },
         ),
+        const SizedBox(width: 8),
       ],
       bottom: PreferredSize(
-        preferredSize: const Size.fromHeight(45),
-        child: Column(
-          children: [
-            Divider(height: 0.5, thickness: 0.5, color: Colors.grey.shade200),
-            TabBar(
-              controller: _tabController,
-              indicatorColor: Colors.transparent, // handled by custom tab
-              dividerColor: Colors.transparent,
-              labelPadding: EdgeInsets.zero,
-              tabs: [
-                _buildTab(
-                  icon: Icons.male_rounded,
-                  label: 'Boys',
-                  count: _boys.length,
-                  activeColor: _Brand.blueText,
-                  activeSurf: _Brand.blueSurf,
-                  activeBorder: _Brand.blueBorder,
-                  activeIndicator: _Brand.blueMid,
-                  tabIndex: 0,
-                ),
-                _buildTab(
-                  icon: Icons.female_rounded,
-                  label: 'Girls',
-                  count: _girls.length,
-                  activeColor: _Brand.pinkText,
-                  activeSurf: _Brand.pinkSurf,
-                  activeBorder: _Brand.pinkBorder,
-                  activeIndicator: _Brand.pinkMid,
-                  tabIndex: 1,
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTab({
-    required IconData icon,
-    required String label,
-    required int count,
-    required Color activeColor,
-    required Color activeSurf,
-    required Color activeBorder,
-    required Color activeIndicator,
-    required int tabIndex,
-  }) {
-    return AnimatedBuilder(
-      animation: _tabController,
-      builder: (context, _) {
-        final isActive = _tabController.index == tabIndex;
-        return Container(
-          height: 44,
+        preferredSize: const Size.fromHeight(48),
+        child: Container(
           decoration: BoxDecoration(
             border: Border(
-              bottom: BorderSide(
-                color: isActive ? activeIndicator : Colors.transparent,
-                width: 2,
-              ),
+              bottom: BorderSide(color: Colors.grey.shade200, width: 1),
             ),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 16,
-                color: isActive ? activeColor : Colors.black38,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: isActive ? activeColor : Colors.black38,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: isActive ? activeSurf : Colors.grey.shade100,
-                  borderRadius: BorderRadius.circular(99),
-                  border: Border.all(
-                    color: isActive ? activeBorder : Colors.grey.shade200,
-                    width: 0.8,
-                  ),
-                ),
-                child: Text(
-                  '$count',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w500,
-                    color: isActive ? activeColor : Colors.black38,
-                  ),
-                ),
-              ),
+          child: TabBar(
+            controller: _tabController,
+            indicatorColor: _AppTheme.primary,
+            indicatorWeight: 3,
+            labelColor: _AppTheme.primary,
+            unselectedLabelColor: _AppTheme.textGrey,
+            labelStyle: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 14,
+            ),
+            unselectedLabelStyle: const TextStyle(
+              fontWeight: FontWeight.w500,
+              fontSize: 14,
+            ),
+            tabs: [
+              Tab(text: 'Boys (${_boys.length})'),
+              Tab(text: 'Girls (${_girls.length})'),
             ],
           ),
-        );
-      },
-    );
-  }
-
-  // ── Stats Row ──────────────────────────────────────────────────────────────
-
-  Widget _buildStatsRow() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border(
-          bottom: BorderSide(color: Colors.grey.shade100, width: 0.5),
         ),
       ),
-      child: Row(
-        children: [
-          _statChip(
-            Icons.people_rounded,
-            'Total',
-            _students.length,
-            Colors.black45,
-            Colors.grey.shade100,
-            Colors.grey.shade200,
-          ),
-          const SizedBox(width: 8),
-          _statChip(
-            Icons.male_rounded,
-            'Boys',
-            _boys.length,
-            _Brand.blueText,
-            _Brand.blueSurf,
-            _Brand.blueBorder,
-          ),
-          const SizedBox(width: 8),
-          _statChip(
-            Icons.female_rounded,
-            'Girls',
-            _girls.length,
-            _Brand.pinkText,
-            _Brand.pinkSurf,
-            _Brand.pinkBorder,
-          ),
-        ],
-      ),
     );
   }
-
-  Widget _statChip(
-    IconData icon,
-    String label,
-    int count,
-    Color color,
-    Color bg,
-    Color border,
-  ) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: border, width: 0.8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 5),
-          Text(label, style: TextStyle(fontSize: 11, color: color)),
-          const SizedBox(width: 4),
-          Text(
-            '$count',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Roster List ────────────────────────────────────────────────────────────
 
   Widget _buildRosterList(List students, {required bool isMale}) {
     if (students.isEmpty) {
@@ -501,34 +309,34 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 48,
-                height: 48,
+                width: 64,
+                height: 64,
                 decoration: BoxDecoration(
-                  color: isMale ? _Brand.blueSurf : _Brand.pinkSurf,
-                  borderRadius: BorderRadius.circular(12),
+                  color: _AppTheme.primaryLight,
+                  shape: BoxShape.circle,
                 ),
-                child: Icon(
-                  isMale ? Icons.male_rounded : Icons.female_rounded,
-                  color: isMale ? _Brand.blueText : _Brand.pinkText,
-                  size: 24,
+                child: const Icon(
+                  Icons.people_outline,
+                  color: _AppTheme.primary,
+                  size: 32,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Text(
                 isMale ? 'No boys enrolled' : 'No girls enrolled',
                 style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.black87,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: _AppTheme.textDark,
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
+              const SizedBox(height: 8),
+              const Text(
                 'Tap "Add students" below to enroll students in this section.',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: Colors.black38,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: _AppTheme.textGrey,
                   height: 1.5,
                 ),
               ),
@@ -539,7 +347,7 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
     }
 
     return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(0, 8, 0, 96),
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 100),
       itemCount: students.length,
       itemBuilder: (context, index) {
         final student = students[index];
@@ -560,62 +368,50 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
         return false;
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(color: Colors.grey.shade100, width: 0.5),
-          ),
+          color: _AppTheme.surface,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.02),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
         child: Row(
           children: [
-            // Avatar
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: isMale ? _Brand.blueSurf : _Brand.pinkSurf,
-                shape: BoxShape.circle,
-              ),
-              child: Center(
-                child: Text(
-                  initials,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: isMale ? _Brand.blueDark : _Brand.pinkText,
-                  ),
+            CircleAvatar(
+              radius: 20,
+              backgroundColor: _AppTheme.primaryLight,
+              child: Text(
+                initials,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: _AppTheme.primary,
                 ),
               ),
             ),
-            const SizedBox(width: 12),
-
-            // Name
+            const SizedBox(width: 16),
             Expanded(
               child: Text(
                 student.fullName as String,
                 style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.black87,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: _AppTheme.textDark,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-
-            // Swipe hint
-            Row(
-              children: const [
-                Icon(
-                  Icons.chevron_left_rounded,
-                  size: 13,
-                  color: Colors.black26,
-                ),
-                Text(
-                  'Unenroll',
-                  style: TextStyle(fontSize: 10, color: Colors.black26),
-                ),
-              ],
+            const Icon(
+              Icons.chevron_left_rounded,
+              size: 16,
+              color: Colors.black26,
             ),
           ],
         ),
@@ -623,27 +419,26 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
     );
   }
 
-  // ── Swipe Background ───────────────────────────────────────────────────────
-
   Widget _buildSwipeBackground() {
     return Container(
+      margin: const EdgeInsets.only(bottom: 12),
       alignment: Alignment.centerRight,
-      padding: const EdgeInsets.only(right: 20),
+      padding: const EdgeInsets.only(right: 24),
       decoration: BoxDecoration(
-        color: _Brand.amberSurf,
-        border: Border.all(color: _Brand.amberBorder, width: 0.8),
+        color: _AppTheme.warningLight,
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: const [
-          Icon(Icons.link_off_rounded, color: _Brand.amberText, size: 20),
-          SizedBox(height: 3),
+          Icon(Icons.link_off_rounded, color: _AppTheme.warning, size: 24),
+          SizedBox(height: 4),
           Text(
             'Unenroll',
             style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              color: _Brand.amberText,
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: _AppTheme.warning,
             ),
           ),
         ],
@@ -654,28 +449,42 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
   // ── FAB ────────────────────────────────────────────────────────────────────
 
   Widget _buildFAB() {
-    return FloatingActionButton.extended(
-      onPressed: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => EnrollStudentsScreen(
-              sectionId: widget.section.id,
-              sectionName: widget.section.name,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: SizedBox(
+        width: double.infinity,
+        height: 56,
+        child: ElevatedButton.icon(
+          onPressed: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => EnrollStudentsScreen(
+                  sectionId: widget.section.id,
+                  sectionName: widget.section.name,
+                ),
+              ),
+            ).then((v) {
+              if (v == true) _loadRoster();
+            });
+          },
+          style: ElevatedButton.styleFrom(
+            backgroundColor: _AppTheme.primary,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            elevation: 0,
+          ),
+          icon: const Icon(Icons.person_add_alt_1_rounded, color: Colors.white),
+          label: const Text(
+            'Add Students',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
             ),
           ),
-        ).then((v) {
-          if (v == true) _loadRoster();
-        });
-      },
-      backgroundColor: _Brand.tealMid,
-      foregroundColor: Colors.white,
-      elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      icon: const Icon(Icons.person_add_alt_1_rounded),
-      label: const Text(
-        'Add students',
-        style: TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+        ),
       ),
     );
   }
@@ -686,7 +495,6 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
     final parts = fullName.trim().split(RegExp(r'[\s,]+'));
     if (parts.isEmpty) return '?';
     if (parts.length == 1) return parts[0][0].toUpperCase();
-    // Handle "Lastname, Firstname" or "First Last"
     return (parts[0][0] + parts[1][0]).toUpperCase();
   }
 }

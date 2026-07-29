@@ -26,6 +26,24 @@ class SectionRepository {
     return List.generate(maps.length, (i) => Section.fromMap(maps[i]));
   }
 
+  // 1b. READ (Active Only, ordered for "Today's Classes" widgets)
+  // Classes with no start_time set (NULL) sort to the end instead of the
+  // start, so unscheduled classes don't crowd out ones that actually have
+  // a time. `start_time IS NULL` evaluates to 0/1 in SQLite, so ordering
+  // by it ascending puts the non-null (0) rows first.
+  Future<List<Section>> getActiveSectionsSortedByTime() async {
+    final db = await _dbService.database;
+    final currentSY = _calculateCurrentSchoolYear();
+
+    final List<Map<String, dynamic>> maps = await db.query(
+      'sections',
+      where: 'school_year_id = ?',
+      whereArgs: [currentSY],
+      orderBy: 'start_time IS NULL, start_time ASC, grade_level ASC, name ASC',
+    );
+    return List.generate(maps.length, (i) => Section.fromMap(maps[i]));
+  }
+
   // 2. READ (Archived Only)
   Future<List<Section>> getArchivedSections() async {
     final db = await _dbService.database;

@@ -6,13 +6,13 @@ import 'package:uuid/uuid.dart';
 
 // ─── Brand palette ────────────────────────────────────────────────────────────
 class _Brand {
-  static const tealDark = Color(0xFF085041);
-  static const tealMid = Color(0xFF0F6E56);
-  static const teal = Color(0xFF1D9E75);
-  static const tealSurf = Color(0xFFEAF8F3);
-  static const tealBorder = Color(0xFF9FE1CB);
-  static const error = Color(0xFFD32F2F);
-  static const errorSurf = Color(0xFFFDECEC);
+  static const primaryDark = Color(0xFF2563EB); // Deep indigo
+  static const primaryMid = Color(0xFF2563EB); // Indigo 600
+  static const primary = Color(0xFF2563EB); // Vibrant indigo 500
+  static const primarySurf = Color(0xFFEEF2FF); // Soft indigo 50
+  static const primaryBorder = Color(0xFFC7D2FE); // Indigo 200
+  static const error = Color(0xFFEF4444); // Softer red
+  static const errorSurf = Color(0xFFFEF2F2); // Soft red surface
 }
 
 // ============================================================================
@@ -57,26 +57,25 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: const Text(
           'New Grading Framework',
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
         ),
-        // --- FIX: Wrapped content in SingleChildScrollView and SizedBox ---
         content: SingleChildScrollView(
           child: SizedBox(
-            width: 400, // Constrains the width for tablets
+            width: 400,
             child: Form(
               key: formKey,
               child: Column(
-                mainAxisSize: MainAxisSize.min, // Essential for dialogs
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   TextFormField(
                     controller: nameController,
                     decoration: InputDecoration(
                       labelText: 'Framework Name',
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                     ),
                     validator: (v) =>
@@ -85,11 +84,11 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: descController,
-                    maxLines: 3, // Allows for better description input
+                    maxLines: 3,
                     decoration: InputDecoration(
                       labelText: 'Description (optional)',
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                     ),
                   ),
@@ -98,7 +97,6 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
             ),
           ),
         ),
-        // ------------------------------------------------------------------
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -109,10 +107,10 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: _Brand.teal,
+              backgroundColor: _Brand.primary,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(12),
               ),
             ),
             onPressed: () {
@@ -128,7 +126,6 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
 
     if (confirmed != true) return;
 
-    // ... rest of your existing logic remains exactly the same
     final name = nameController.text.trim();
     final frameworkId = await _repo.createFramework(
       name: name,
@@ -164,16 +161,13 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
 
     if (!context.mounted) return;
 
-    // A framework still assigned to classes can't be deleted at the DB
-    // level (FK RESTRICT) — catch that here with a clearer message instead
-    // of letting the delete call fail.
     if (sectionsUsing > 0) {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: Colors.white,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(24),
           ),
           title: const Text(
             'Framework still in use',
@@ -189,10 +183,10 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
           actions: [
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: _Brand.teal,
+                backgroundColor: _Brand.primary,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
               onPressed: () => Navigator.pop(ctx),
@@ -208,7 +202,7 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: Text(
           'Delete "${framework.name}"?',
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
@@ -225,17 +219,17 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
             if (gradeEntries > 0) ...[
               const SizedBox(height: 12),
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: _Brand.errorSurf,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Icon(
                       Icons.warning_amber_rounded,
-                      size: 16,
+                      size: 18,
                       color: _Brand.error,
                     ),
                     const SizedBox(width: 8),
@@ -272,7 +266,7 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
               backgroundColor: _Brand.error,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(12),
               ),
             ),
             onPressed: () => Navigator.pop(ctx, true),
@@ -293,7 +287,7 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
           content: Text('"${framework.name}" deleted.'),
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
           ),
         ),
       );
@@ -307,7 +301,6 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
     final repo = _repo;
     final uuid = const Uuid();
 
-    // Load existing rules
     final existing = await repo.getTransmutations(framework.id);
     if (!mounted) return;
     final scaffoldMessenger = ScaffoldMessenger.of(context);
@@ -353,7 +346,6 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
           }
 
           Future<void> saveAll() async {
-            // Validation: integer contiguous coverage 0..100, no overlaps
             if (rules.isEmpty) {
               scaffoldMessenger.showSnackBar(
                 const SnackBar(content: Text('Add at least one rule')),
@@ -361,10 +353,8 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
               return;
             }
 
-            // Work with integer boundaries
             final sorted = [...rules]
               ..sort((a, b) => a.minGrade.compareTo(b.minGrade));
-            // Each should be integer-valued
             for (var r in sorted) {
               if (r.minGrade % 1 != 0 || r.maxGrade % 1 != 0) {
                 scaffoldMessenger.showSnackBar(
@@ -376,7 +366,6 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
               }
             }
 
-            // Check start at 0 and end at 100 and contiguous with no overlaps/gaps
             int expected = 0;
             for (var r in sorted) {
               final min = r.minGrade.toInt();
@@ -408,7 +397,6 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
               return;
             }
 
-            // Persist: replace all
             await repo.deleteTransmutationsForFramework(framework.id);
             for (var r in sorted) {
               await repo.saveTransmutation(r);
@@ -432,22 +420,26 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
 
           return AlertDialog(
             title: Text('Transmutation — ${framework.name}'),
-            // 1. FIX: Replaced fixed width 520 with double.maxFinite
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+            ),
             content: SizedBox(
               width: double.maxFinite,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // 2. FIX: Group Min and Max in the first row
                     Row(
                       children: [
                         Expanded(
                           child: TextField(
                             controller: minCtrl,
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               labelText: 'Min %',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
                             ),
                           ),
                         ),
@@ -456,16 +448,17 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
                           child: TextField(
                             controller: maxCtrl,
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               labelText: 'Max %',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-
-                    // 3. FIX: Group Value and Descriptor in the second row
+                    const SizedBox(height: 12),
                     Row(
                       children: [
                         Expanded(
@@ -474,8 +467,11 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               labelText: 'Transmuted Value',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
                             ),
                           ),
                         ),
@@ -483,23 +479,27 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
                         Expanded(
                           child: TextField(
                             controller: descCtrl,
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               labelText: 'Label (optional)',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-
-                    // 4. FIX: Make the Add button span the full width
+                    const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: _Brand.tealMid,
+                          backgroundColor: _Brand.primaryMid,
                           foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
                         onPressed: addRule,
                         child: const Text('Add Rule'),
@@ -508,8 +508,6 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
                     const SizedBox(height: 16),
                     const Divider(),
                     const SizedBox(height: 8),
-
-                    // Existing rules list
                     SizedBox(
                       height: 180,
                       child: ListView.builder(
@@ -518,8 +516,7 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
                         itemBuilder: (context, i) {
                           final r = rules[i];
                           return ListTile(
-                            contentPadding:
-                                EdgeInsets.zero, // Optimizes mobile padding
+                            contentPadding: EdgeInsets.zero,
                             title: Text(
                               '${r.minGrade.toInt()} - ${r.maxGrade.toInt()} → ${r.transmutedValue}${r.descriptor != null ? ' (${r.descriptor})' : ''}',
                             ),
@@ -537,8 +534,6 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
                       ),
                     ),
                     const SizedBox(height: 8),
-
-                    // Preview slider
                     Row(
                       children: [
                         const Text('Preview:'),
@@ -547,14 +542,14 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
                             min: 0,
                             max: 100,
                             divisions: 100,
+                            activeColor: _Brand.primary,
                             value: previewPercent,
                             onChanged: (v) =>
                                 setState(() => previewPercent = v),
                           ),
                         ),
                         SizedBox(
-                          width:
-                              40, // Fixed width prevents layout jitter as numbers change
+                          width: 40,
                           child: Text(
                             previewResult != null
                                 ? previewResult.toString()
@@ -575,8 +570,11 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
               ),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: _Brand.teal,
+                  backgroundColor: _Brand.primary,
                   foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
                 onPressed: saveAll,
                 child: const Text('Save Rules'),
@@ -610,22 +608,24 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
         ),
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: _Brand.teal))
+          ? const Center(
+              child: CircularProgressIndicator(color: _Brand.primary),
+            )
           : RefreshIndicator(
               onRefresh: _loadFrameworks,
-              color: _Brand.teal,
+              color: _Brand.primary,
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
                   Text(
                     'Each class picks one of these. Editing a framework updates every class currently assigned to it — different classes can use entirely different ones.',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 13,
                       color: Colors.grey.shade600,
                       height: 1.4,
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 20),
                   for (final framework in _frameworks) ...[
                     _buildFrameworkCard(context, framework),
                     const SizedBox(height: 16),
@@ -634,17 +634,17 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
                     onPressed: _createFramework,
                     icon: const Icon(
                       Icons.add_chart_rounded,
-                      color: _Brand.teal,
+                      color: _Brand.primary,
                     ),
                     label: const Text(
                       'Create Custom Grading Framework',
-                      style: TextStyle(color: _Brand.teal),
+                      style: TextStyle(color: _Brand.primary),
                     ),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 16),
-                      side: const BorderSide(color: _Brand.tealBorder),
+                      side: const BorderSide(color: _Brand.primaryBorder),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(16),
                       ),
                     ),
                   ),
@@ -658,12 +658,12 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
     return Container(
       decoration: BoxDecoration(
         border: Border.all(
-          color: framework.isDefault ? _Brand.teal : Colors.grey.shade300,
+          color: framework.isDefault ? _Brand.primary : Colors.grey.shade200,
           width: framework.isDefault ? 2 : 1,
         ),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         color: framework.isDefault
-            ? _Brand.tealSurf.withValues(alpha: 0.3)
+            ? _Brand.primarySurf.withValues(alpha: 0.5)
             : Colors.white,
       ),
       padding: const EdgeInsets.all(16),
@@ -688,12 +688,12 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
               if (framework.isDefault)
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
+                    horizontal: 10,
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: _Brand.teal,
-                    borderRadius: BorderRadius.circular(20),
+                    color: _Brand.primary,
+                    borderRadius: BorderRadius.circular(99),
                   ),
                   child: const Text(
                     'DEFAULT',
@@ -722,7 +722,7 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
               );
             },
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           Wrap(
             spacing: 8,
             runSpacing: 4,
@@ -744,39 +744,33 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
                 icon: const Icon(
                   Icons.tune_rounded,
                   size: 16,
-                  color: _Brand.tealMid,
+                  color: _Brand.primaryMid,
                 ),
                 label: const Text(
                   'Edit Weights & Periods',
-                  style: TextStyle(color: _Brand.tealMid),
+                  style: TextStyle(color: _Brand.primaryMid),
                 ),
                 style: TextButton.styleFrom(
                   padding: EdgeInsets.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
               ),
-              // (Removed placeholder)
-
-              // Transmutation editor
               TextButton.icon(
                 onPressed: () => _showTransmutationEditor(context, framework),
                 icon: const Icon(
                   Icons.auto_fix_high_rounded,
                   size: 16,
-                  color: _Brand.tealMid,
+                  color: _Brand.primaryMid,
                 ),
                 label: const Text(
                   'Edit Transmutation',
-                  style: TextStyle(color: _Brand.tealMid),
+                  style: TextStyle(color: _Brand.primaryMid),
                 ),
                 style: TextButton.styleFrom(
                   padding: EdgeInsets.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
               ),
-
-              // Delete framework — the built-in default can't be removed,
-              // since the rest of the app falls back to it.
               if (framework.isDefault)
                 Tooltip(
                   message:
@@ -827,7 +821,7 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
 }
 
 // ============================================================================
-// 2. SPREADSHEET MATRIX ENGINE (Synchronized Grid Layout) — unchanged
+// 2. SPREADSHEET MATRIX ENGINE (Synchronized Grid Layout)
 // ============================================================================
 class SpreadsheetGradebook extends StatefulWidget {
   final List<String> assessments;
@@ -848,8 +842,7 @@ class _SpreadsheetGradebookState extends State<SpreadsheetGradebook> {
   final ScrollController _horizontalController = ScrollController();
 
   static const double _cellWidth = 85.0;
-  static const double _frozenColumnWidth =
-      140.0; // Balanced layout spacing for mobile views
+  static const double _frozenColumnWidth = 140.0;
   static const double _rowHeight = 50.0;
 
   @override
@@ -863,7 +856,6 @@ class _SpreadsheetGradebookState extends State<SpreadsheetGradebook> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        // Top Toolbar
         Padding(
           padding: const EdgeInsets.all(8.0),
           child: Row(
@@ -874,15 +866,16 @@ class _SpreadsheetGradebookState extends State<SpreadsheetGradebook> {
                 icon: const Icon(Icons.file_download_outlined, size: 18),
                 label: const Text('Export .xlsx'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: _Brand.teal,
+                  backgroundColor: _Brand.primary,
                   foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
             ],
           ),
         ),
-
-        // Data Grid Matrix
         Expanded(
           child: Container(
             decoration: BoxDecoration(
@@ -894,7 +887,6 @@ class _SpreadsheetGradebookState extends State<SpreadsheetGradebook> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // LEFT SIDE: Frozen Row Element Columns
                   SizedBox(
                     width: _frozenColumnWidth,
                     child: Column(
@@ -914,8 +906,6 @@ class _SpreadsheetGradebookState extends State<SpreadsheetGradebook> {
                       ],
                     ),
                   ),
-
-                  // RIGHT SIDE: Fully Scrollable Assessment & Matrix Grid Cells
                   Expanded(
                     child: SingleChildScrollView(
                       controller: _horizontalController,
@@ -924,13 +914,11 @@ class _SpreadsheetGradebookState extends State<SpreadsheetGradebook> {
                         width: widget.assessments.length * _cellWidth,
                         child: Column(
                           children: [
-                            // Synchronized Assessment Header Rows
                             Row(
                               children: widget.assessments
                                   .map((a) => _buildHeaderCell(a, _cellWidth))
                                   .toList(),
                             ),
-                            // Data Record Rows
                             ...widget.studentRecords.map((record) {
                               final scores =
                                   record['scores'] as List<dynamic>? ?? [];
@@ -966,7 +954,7 @@ class _SpreadsheetGradebookState extends State<SpreadsheetGradebook> {
       alignment: isFrozen ? Alignment.centerLeft : Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: _Brand.tealSurf,
+        color: _Brand.primarySurf,
         border: Border(
           right: BorderSide(color: Colors.grey.shade300),
           bottom: BorderSide(color: Colors.grey.shade300),
@@ -976,7 +964,7 @@ class _SpreadsheetGradebookState extends State<SpreadsheetGradebook> {
         text,
         style: const TextStyle(
           fontWeight: FontWeight.bold,
-          color: _Brand.tealDark,
+          color: _Brand.primaryDark,
           fontSize: 13,
         ),
         maxLines: 1,

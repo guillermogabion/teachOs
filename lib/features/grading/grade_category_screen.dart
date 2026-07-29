@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import 'repository/gradebook_repository.dart';
-import '../assignments/repository/assignment_repository.dart'; // Required to fetch periods
+import '../assignments/repository/assignment_repository.dart';
 
 // ─── Brand palette ────────────────────────────────────────────────────────────
 class _Brand {
+  static const primary = Color(0xFF2563EB); // Indigo from mockup
+  static const primaryLight = Color(0xFFEEF2FF);
   static const tealDark = Color(0xFF085041);
   static const tealMid = Color(0xFF0F6E56);
   static const teal = Color(0xFF1D9E75);
@@ -12,9 +14,9 @@ class _Brand {
   static const amberWarning = Color(0xFFD97706);
   static const redText = Color(0xFFA32D2D);
   static const redSurf = Color(0xFFFCEBEB);
-  static const bgSurface = Color(0xFFF9FAFB);
-  static const charcoal = Color(0xFF1F2937);
-  static const mutedText = Color(0xFF6B7280);
+  static const bgSurface = Color(0xFFF8F9FE); // Mockup background
+  static const charcoal = Color(0xFF1E293B);
+  static const mutedText = Color(0xFF64748B);
 }
 
 // ─── Reusable Input Decoration ────────────────────────────────────────────────
@@ -39,7 +41,7 @@ InputDecoration _buildInputDecoration({
     ),
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: _Brand.teal, width: 1.5),
+      borderSide: const BorderSide(color: _Brand.primary, width: 1.5),
     ),
   );
 }
@@ -66,7 +68,7 @@ class GradeCategoryScreen extends StatefulWidget {
 
 class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
   final _gradeRepo = GradebookRepository();
-  final _assignRepo = AssignmentRepository(); // Added for periods
+  final _assignRepo = AssignmentRepository();
 
   bool _isLoading = true;
 
@@ -93,10 +95,8 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
   Future<void> _initializeAndLoad() async {
     setState(() => _isLoading = true);
 
-    // 1. Fetch available periods for this section's framework
     final periodsList = await _assignRepo.getAvailablePeriods(widget.sectionId);
 
-    // 2. Resolve which period should be selected before fetching the matrix.
     if (mounted) {
       _periods = periodsList;
       if (_periods.isNotEmpty &&
@@ -107,13 +107,6 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
       }
     }
 
-    // 3. Always fetch the roster. getGradeMatrixData is built FROM students
-    // INNER JOIN enrollments, with grade_items/scores only LEFT JOINed in —
-    // so every enrolled student comes back regardless of whether a period
-    // or any grade items exist yet. Bailing out early here whenever periods
-    // were empty was what made the whole student list vanish; an empty
-    // _selectedPeriodId just means no item columns will match, not that the
-    // roster fetch should be skipped.
     final rawData = await _gradeRepo.getGradeMatrixData(
       sectionId: widget.sectionId,
       categoryId: widget.categoryId,
@@ -163,7 +156,7 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message, style: const TextStyle(fontSize: 13)),
-        backgroundColor: isError ? _Brand.redText : _Brand.tealDark,
+        backgroundColor: isError ? _Brand.redText : _Brand.primary,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -171,7 +164,6 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
     );
   }
 
-  // --- CREATE NEW COLUMN MODAL ---
   Future<void> _showCreateTaskModal() async {
     if (_periods.isEmpty) {
       _showSnackBar(
@@ -183,8 +175,7 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
 
     final titleCtrl = TextEditingController();
     final pointsCtrl = TextEditingController(text: '100');
-    String modalPeriodId =
-        _selectedPeriodId; // Default to currently viewed period
+    String modalPeriodId = _selectedPeriodId;
 
     await showDialog(
       context: context,
@@ -288,7 +279,7 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
             ),
             FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: _Brand.tealDark,
+                backgroundColor: _Brand.primary,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),
@@ -314,7 +305,7 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
                     sectionId: widget.sectionId,
                     categoryId: widget.categoryId,
                     subcategoryId: widget.subcategoryId,
-                    periodId: modalPeriodId, // Passed the selected Term
+                    periodId: modalPeriodId,
                     title: titleCtrl.text.trim(),
                     maxPoints: maxPts,
                     dateCreated: DateTime.now().toIso8601String(),
@@ -322,7 +313,6 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
 
                   if (mounted) {
                     navigator.pop();
-                    // If the created task belongs to a different period, jump to it
                     if (modalPeriodId != _selectedPeriodId) {
                       setState(() => _selectedPeriodId = modalPeriodId);
                     }
@@ -450,20 +440,22 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _Brand.bgSurface, // Matched Dashboard BG
+      backgroundColor: _Brand.bgSurface,
       appBar: _buildAppBar(),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: _Brand.teal))
+          ? const Center(
+              child: CircularProgressIndicator(color: _Brand.primary),
+            )
           : Column(
               children: [
-                // Term / Period Filter Row (Matches Dashboard)
+                // Term / Period Filter Row (Refactored to match Mockup Pill style)
                 if (_periods.isNotEmpty)
                   Container(
                     width: double.infinity,
-                    color: Colors.white,
+                    color: _Brand.bgSurface,
                     padding: const EdgeInsets.symmetric(
-                      vertical: 6,
-                      horizontal: 16,
+                      vertical: 16,
+                      horizontal: 20,
                     ),
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -471,55 +463,70 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
                         children: _periods.map((p) {
                           final periodId = p['id'] as String;
                           final isSelected = _selectedPeriodId == periodId;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8.0),
-                            child: ChoiceChip(
-                              label: Text(p['name'] as String),
-                              selected: isSelected,
-                              selectedColor: _Brand.tealSurf,
-                              backgroundColor: Colors.white,
-                              side: BorderSide(
-                                color: isSelected
-                                    ? _Brand.teal.withOpacity(0.4)
-                                    : Colors.grey.shade200,
+                          return GestureDetector(
+                            onTap: () {
+                              setState(() => _selectedPeriodId = periodId);
+                              _initializeAndLoad();
+                            },
+                            child: Container(
+                              margin: const EdgeInsets.only(right: 8.0),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 8,
+                                horizontal: 20,
                               ),
-                              labelStyle: TextStyle(
+                              decoration: BoxDecoration(
                                 color: isSelected
-                                    ? _Brand.tealDark
-                                    : _Brand.charcoal,
-                                fontWeight: isSelected
-                                    ? FontWeight.bold
-                                    : FontWeight.w500,
-                                fontSize: 13,
+                                    ? _Brand.primary
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(20),
                               ),
-                              onSelected: (selected) {
-                                if (selected) {
-                                  setState(() => _selectedPeriodId = periodId);
-                                  _initializeAndLoad();
-                                }
-                              },
+                              child: Text(
+                                p['name'] as String,
+                                style: TextStyle(
+                                  color: isSelected
+                                      ? Colors.white
+                                      : _Brand.mutedText,
+                                  fontWeight: isSelected
+                                      ? FontWeight.bold
+                                      : FontWeight.w500,
+                                  fontSize: 14,
+                                ),
+                              ),
                             ),
                           );
                         }).toList(),
                       ),
                     ),
                   ),
-                const Divider(
-                  height: 1,
-                  thickness: 1,
-                  color: Color(0xFFF3F4F6),
-                ),
 
                 // Main Matrix Content
                 Expanded(
                   child: _students.isEmpty
                       ? _buildEmptyState()
-                      : _buildMatrix(),
+                      : Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 16),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withOpacity(0.02),
+                                blurRadius: 10,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: _buildMatrix(),
+                          ),
+                        ),
                 ),
+                const SizedBox(height: 20),
               ],
             ),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: _Brand.tealMid,
+        backgroundColor: _Brand.primary,
         foregroundColor: Colors.white,
         elevation: 2,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -537,26 +544,17 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
 
   PreferredSizeWidget _buildAppBar() {
     return AppBar(
-      backgroundColor: Colors.white,
+      backgroundColor: _Brand.bgSurface,
       elevation: 0,
       surfaceTintColor: Colors.transparent,
       titleSpacing: 0,
       leading: IconButton(
-        icon: Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            border: Border.all(color: Colors.grey.shade200),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: const Icon(
-            Icons.arrow_back_rounded,
-            size: 17,
-            color: Colors.black54,
-          ),
+        icon: const Icon(
+          Icons.arrow_back_rounded,
+          size: 22,
+          color: _Brand.charcoal,
         ),
         onPressed: () {
-          // If returning with unsaved changes, prompt first or auto-save depending on UX choice
           Navigator.pop(context);
         },
       ),
@@ -567,16 +565,8 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
         style: const TextStyle(
           fontWeight: FontWeight.w700,
           color: _Brand.charcoal,
-          fontSize: 17,
+          fontSize: 18,
           letterSpacing: -0.2,
-        ),
-      ),
-      bottom: PreferredSize(
-        preferredSize: const Size.fromHeight(0.5),
-        child: Divider(
-          height: 0.5,
-          thickness: 0.5,
-          color: Colors.grey.shade200,
         ),
       ),
       actions: [
@@ -590,7 +580,7 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
                 elevation: 0,
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(10),
                 ),
               ),
               icon: const Icon(Icons.save_rounded, size: 16),
@@ -616,12 +606,12 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
               width: 56,
               height: 56,
               decoration: BoxDecoration(
-                color: _Brand.tealSurf,
+                color: _Brand.primaryLight,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: const Icon(
                 Icons.group_off_rounded,
-                color: _Brand.tealMid,
+                color: _Brand.primary,
                 size: 28,
               ),
             ),
@@ -653,7 +643,6 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
   // ── Matrix View ────────────────────────────────────────────────────────────
 
   Widget _buildMatrix() {
-    // Filter columns by the Selected Period
     final filteredItemIds = _gradeItems.keys
         .where((id) => _gradeItems[id]!['period_id'] == _selectedPeriodId)
         .toList();
@@ -662,105 +651,93 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
       ..sort((a, b) => _students[a]!.compareTo(_students[b]!));
 
     const double rowHeight = 56.0;
-    const double headerHeight = 64.0;
+    const double headerHeight = 56.0;
 
-    return Container(
-      color: Colors.white,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.vertical,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // LEFT PANEL: Sticky Names
-            Container(
-              decoration: BoxDecoration(
-                border: Border(
-                  right: BorderSide(color: Colors.grey.shade200, width: 1.5),
-                ),
+    return SingleChildScrollView(
+      scrollDirection: Axis.vertical,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // LEFT PANEL: Sticky Names
+          Container(
+            decoration: BoxDecoration(
+              border: Border(
+                right: BorderSide(color: Colors.grey.shade100, width: 1.0),
               ),
-              child: DataTable(
-                dataRowMinHeight: rowHeight,
-                dataRowMaxHeight: rowHeight,
-                headingRowHeight: headerHeight,
-                headingRowColor: WidgetStateProperty.all(Colors.grey.shade50),
-                horizontalMargin: 16,
-                columnSpacing: 0,
-                columns: const [
-                  DataColumn(
-                    label: Text(
-                      'Student Name',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: _Brand.charcoal,
-                        fontSize: 12,
-                        letterSpacing: 0.3,
-                      ),
+            ),
+            child: DataTable(
+              dataRowMinHeight: rowHeight,
+              dataRowMaxHeight: rowHeight,
+              headingRowHeight: headerHeight,
+              headingRowColor: WidgetStateProperty.all(Colors.white),
+              horizontalMargin: 16,
+              columnSpacing: 0,
+              dividerThickness: 0.5,
+              columns: const [
+                DataColumn(
+                  label: Text(
+                    'Student',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: _Brand.mutedText,
+                      fontSize: 13,
                     ),
                   ),
-                ],
-                rows: sortedStudentIds.map((sId) {
-                  return DataRow(
-                    cells: [
-                      DataCell(
-                        SizedBox(
-                          width: 140,
-                          child: Text(
-                            _students[sId] ?? '',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w500,
-                              fontSize: 13,
-                              color: _Brand.charcoal,
-                            ),
+                ),
+              ],
+              rows: sortedStudentIds.map((sId) {
+                return DataRow(
+                  cells: [
+                    DataCell(
+                      SizedBox(
+                        width: 140,
+                        child: Text(
+                          _students[sId] ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                            color: _Brand.charcoal,
                           ),
                         ),
                       ),
-                    ],
-                  );
-                }).toList(),
-              ),
+                    ),
+                  ],
+                );
+              }).toList(),
             ),
+          ),
 
-            // RIGHT PANEL: Scrollable Tasks & Scores
-            filteredItemIds.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 40,
+          // RIGHT PANEL: Scrollable Tasks & Scores
+          filteredItemIds.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 40,
+                  ),
+                  child: Text(
+                    _periods.isEmpty
+                        ? 'No academic periods setup.'
+                        : 'No $_displayName recorded for this term.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: _Brand.mutedText,
+                      fontSize: 13,
                     ),
-                    child: Text(
-                      _periods.isEmpty
-                          ? 'No academic periods are set up yet for this curriculum. Add one in Curriculum Settings, then tap "New $_displayName" to start grading.'
-                          : 'No $_displayName recorded for this term.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: _Brand.mutedText,
-                        fontSize: 13,
-                      ),
-                    ),
-                  )
-                : SingleChildScrollView(
+                  ),
+                )
+              : Expanded(
+                  child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: DataTable(
                       dataRowMinHeight: rowHeight,
                       dataRowMaxHeight: rowHeight,
                       headingRowHeight: headerHeight,
-                      headingRowColor: WidgetStateProperty.all(
-                        _Brand.tealSurf.withOpacity(0.4),
-                      ),
+                      headingRowColor: WidgetStateProperty.all(Colors.white),
                       horizontalMargin: 12,
                       columnSpacing: 16,
-                      border: TableBorder(
-                        horizontalInside: BorderSide(
-                          color: Colors.grey.shade100,
-                          width: 1,
-                        ),
-                        verticalInside: BorderSide(
-                          color: Colors.grey.shade100,
-                          width: 1,
-                        ),
-                      ),
+                      dividerThickness: 0.5,
                       columns: [
                         ...filteredItemIds.map((itemId) {
                           final item = _gradeItems[itemId]!;
@@ -780,7 +757,7 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
                                         item['title'],
                                         style: const TextStyle(
                                           fontWeight: FontWeight.w600,
-                                          color: _Brand.tealDark,
+                                          color: _Brand.charcoal,
                                           fontSize: 12,
                                         ),
                                         overflow: TextOverflow.ellipsis,
@@ -788,55 +765,25 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
                                         textAlign: TextAlign.center,
                                       ),
                                       const SizedBox(height: 2),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white,
-                                          borderRadius: BorderRadius.circular(
-                                            4,
-                                          ),
-                                          border: Border.all(
-                                            color: Colors.grey.shade200,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          '/${item['max_points']}',
-                                          style: const TextStyle(
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.w500,
-                                            color: Colors.black54,
-                                          ),
+                                      Text(
+                                        '/${item['max_points']}',
+                                        style: const TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w500,
+                                          color: _Brand.mutedText,
                                         ),
                                       ),
                                     ],
                                   ),
                                   Positioned(
                                     top: -4,
-                                    right: -4,
+                                    right: -8,
                                     child: GestureDetector(
                                       onTap: () => _deleteGradeItem(itemId),
-                                      child: Container(
-                                        width: 16,
-                                        height: 16,
-                                        decoration: BoxDecoration(
-                                          color: _Brand.redSurf,
-                                          borderRadius: BorderRadius.circular(
-                                            4,
-                                          ),
-                                          border: Border.all(
-                                            color: _Brand.redText.withOpacity(
-                                              0.2,
-                                            ),
-                                          ),
-                                        ),
-                                        child: const Icon(
-                                          Icons.close_rounded,
-                                          size: 10,
-                                          color: _Brand.redText,
-                                        ),
+                                      child: const Icon(
+                                        Icons.close_rounded,
+                                        size: 14,
+                                        color: _Brand.mutedText,
                                       ),
                                     ),
                                   ),
@@ -847,11 +794,11 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
                         }),
                         const DataColumn(
                           label: Text(
-                            'Term Avg %',
+                            'Average',
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
-                              color: _Brand.charcoal,
-                              fontSize: 12,
+                              color: _Brand.primary,
+                              fontSize: 13,
                             ),
                           ),
                         ),
@@ -872,17 +819,20 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
 
                           return DataCell(
                             Container(
-                              width: 64,
+                              width: 50,
+                              height: 36,
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: score != null
                                     ? Colors.transparent
-                                    : Colors.grey.shade50,
+                                    : _Brand.bgSurface,
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: TextFormField(
                                 initialValue: score != null
-                                    ? score.toStringAsFixed(1)
+                                    ? score
+                                          .toStringAsFixed(1)
+                                          .replaceAll(RegExp(r'\.0$'), '')
                                     : '',
                                 keyboardType:
                                     const TextInputType.numberWithOptions(
@@ -895,17 +845,15 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
                                       ? FontWeight.w600
                                       : FontWeight.normal,
                                   color: score != null
-                                      ? Colors.black87
-                                      : Colors.black45,
+                                      ? _Brand.charcoal
+                                      : _Brand.mutedText,
                                 ),
                                 decoration: const InputDecoration(
                                   border: InputBorder.none,
-                                  hintText: '--',
+                                  hintText: '-',
                                   hintStyle: TextStyle(color: Colors.black26),
                                   isDense: true,
-                                  contentPadding: EdgeInsets.symmetric(
-                                    vertical: 8,
-                                  ),
+                                  contentPadding: EdgeInsets.zero,
                                 ),
                                 onChanged: (value) {
                                   final parsedValue = double.tryParse(value);
@@ -944,12 +892,10 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
                               Center(
                                 child: Text(
                                   '${avg.toStringAsFixed(1)}%',
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontWeight: FontWeight.w700,
-                                    fontSize: 12,
-                                    color: avg >= 75
-                                        ? _Brand.tealDark
-                                        : _Brand.redText,
+                                    fontSize: 13,
+                                    color: _Brand.primary,
                                   ),
                                 ),
                               ),
@@ -959,8 +905,8 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
                       }).toList(),
                     ),
                   ),
-          ],
-        ),
+                ),
+        ],
       ),
     );
   }

@@ -76,6 +76,23 @@ class AnswerKeySheet {
   final DateTime createdAt;
   final bool isArchived;
 
+  /// What kind of grading this sheet counts toward -- set once when the
+  /// sheet is created rather than re-picked on every scan. [categoryId]
+  /// and [periodId] are effectively required for any newly-created sheet
+  /// (enforced in AnswerKeySetupScreen, not at the DB level, so sheets
+  /// created before this field existed don't break). [subcategoryId] is
+  /// only set if the category has subcategories.
+  final String? categoryId;
+  final String? subcategoryId;
+  final String? periodId;
+
+  /// The actual grade_items row this sheet's scores are recorded under.
+  /// Null until the sheet's first confirmed scan, which creates it lazily
+  /// (see OmrRepository.syncScoreToGradebook /
+  /// OmrRepository.setSheetGradeItemId) -- every scan after that reuses
+  /// the same task instead of creating a duplicate one.
+  final String? gradeItemId;
+
   const AnswerKeySheet({
     required this.id,
     required this.title,
@@ -86,6 +103,10 @@ class AnswerKeySheet {
     required this.choiceLabels,
     required this.createdAt,
     this.isArchived = false,
+    this.categoryId,
+    this.subcategoryId,
+    this.periodId,
+    this.gradeItemId,
   });
 
   factory AnswerKeySheet.fromMap(Map<String, dynamic> map) {
@@ -111,6 +132,10 @@ class AnswerKeySheet {
       choiceLabels: labels,
       createdAt: DateTime.parse(map['created_at'] as String),
       isArchived: (map['is_archived'] as int? ?? 0) == 1,
+      categoryId: map['category_id'] as String?,
+      subcategoryId: map['subcategory_id'] as String?,
+      periodId: map['period_id'] as String?,
+      gradeItemId: map['grade_item_id'] as String?,
     );
   }
 
@@ -124,7 +149,27 @@ class AnswerKeySheet {
     'choice_labels': '[${choiceLabels.map((l) => '"$l"').join(',')}]',
     'created_at': createdAt.toIso8601String(),
     'is_archived': isArchived ? 1 : 0,
+    'category_id': categoryId,
+    'subcategory_id': subcategoryId,
+    'period_id': periodId,
+    'grade_item_id': gradeItemId,
   };
+
+  AnswerKeySheet copyWith({String? gradeItemId}) => AnswerKeySheet(
+    id: id,
+    title: title,
+    sectionId: sectionId,
+    subjectId: subjectId,
+    numQuestions: numQuestions,
+    choicesPerQuestion: choicesPerQuestion,
+    choiceLabels: choiceLabels,
+    createdAt: createdAt,
+    isArchived: isArchived,
+    categoryId: categoryId,
+    subcategoryId: subcategoryId,
+    periodId: periodId,
+    gradeItemId: gradeItemId ?? this.gradeItemId,
+  );
 }
 
 /// Confidence the scanner had in a single detected answer. Mirrors the
@@ -184,6 +229,7 @@ class ScanResult {
   final int score;
   final int total;
   final bool needsReview;
+  final String? gradeItemId;
   final List<ScanResultDetail> details;
 
   const ScanResult({
@@ -194,6 +240,7 @@ class ScanResult {
     required this.score,
     required this.total,
     required this.needsReview,
+    this.gradeItemId,
     required this.details,
   });
 
@@ -208,6 +255,7 @@ class ScanResult {
     score: map['score'] as int,
     total: map['total'] as int,
     needsReview: (map['needs_review'] as int? ?? 0) == 1,
+    gradeItemId: map['grade_item_id'] as String?,
     details: details,
   );
 
@@ -219,6 +267,7 @@ class ScanResult {
     'score': score,
     'total': total,
     'needs_review': needsReview ? 1 : 0,
+    'grade_item_id': gradeItemId,
   };
 }
 
