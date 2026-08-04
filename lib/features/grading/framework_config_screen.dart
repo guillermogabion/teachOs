@@ -657,6 +657,8 @@ class _FrameworkConfigScreenState extends State<FrameworkConfigScreen> {
           Expanded(
             child: Text(
               sub.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 13, color: Colors.black87),
             ),
           ),
@@ -814,11 +816,15 @@ class _FrameworkConfigScreenState extends State<FrameworkConfigScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          'Total Component Weight',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: allOk ? _Brand.primaryDark : _Brand.error,
+                        Flexible(
+                          child: Text(
+                            'Total Component Weight',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: allOk ? _Brand.primaryDark : _Brand.error,
+                            ),
                           ),
                         ),
                         Text(
@@ -884,6 +890,8 @@ class _FrameworkConfigScreenState extends State<FrameworkConfigScreen> {
                               Expanded(
                                 child: Text(
                                   '${e.category.name}: ${e.subTotal.toStringAsFixed(0)}% / 100%',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: _Brand.error,
@@ -917,12 +925,16 @@ class _FrameworkConfigScreenState extends State<FrameworkConfigScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Grading Categories',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black87,
+              const Flexible(
+                child: Text(
+                  'Grading Categories',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
                 ),
               ),
               TextButton.icon(
@@ -930,7 +942,11 @@ class _FrameworkConfigScreenState extends State<FrameworkConfigScreen> {
                 icon: const Icon(Icons.add, size: 18, color: _Brand.primary),
                 label: const Text(
                   'Add Component',
-                  style: TextStyle(color: _Brand.primary),
+                  style: TextStyle(color: _Brand.primary, fontSize: 13),
+                ),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  visualDensity: VisualDensity.compact,
                 ),
               ),
             ],
@@ -997,9 +1013,19 @@ class _FrameworkConfigScreenState extends State<FrameworkConfigScreen> {
                             ),
                           ),
                         ),
+                        // FIX: name now truncates cleanly instead of
+                        // wrapping — combined with the slimmer trailing
+                        // row below, long category names no longer get
+                        // squeezed into an ugly multi-line wrap on
+                        // narrow/mobile widths.
                         title: Text(
                           cat.name,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
                         ),
                         subtitle: subCount > 0
                             ? Text(
@@ -1010,6 +1036,11 @@ class _FrameworkConfigScreenState extends State<FrameworkConfigScreen> {
                                 ),
                               )
                             : null,
+                        // FIX: each IconButton is compacted (zero padding,
+                        // zero min-constraints, compact visual density,
+                        // smaller icon sizes) so the four trailing icons
+                        // take up much less horizontal room, leaving the
+                        // title enough width to stay on one line.
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -1019,8 +1050,12 @@ class _FrameworkConfigScreenState extends State<FrameworkConfigScreen> {
                                     ? Icons.expand_less_rounded
                                     : Icons.expand_more_rounded,
                                 color: Colors.black54,
+                                size: 20,
                               ),
                               tooltip: 'Subcategories',
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              visualDensity: VisualDensity.compact,
                               onPressed: () => setState(() {
                                 if (isExpanded) {
                                   _expandedCategoryIds.remove(cat.id);
@@ -1029,28 +1064,38 @@ class _FrameworkConfigScreenState extends State<FrameworkConfigScreen> {
                                 }
                               }),
                             ),
+                            const SizedBox(width: 10),
                             IconButton(
                               icon: const Icon(
                                 Icons.edit_outlined,
                                 color: Colors.black54,
-                                size: 20,
+                                size: 18,
                               ),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              visualDensity: VisualDensity.compact,
                               onPressed: () => _showAddCategoryDialog(cat),
                             ),
+                            const SizedBox(width: 10),
                             IconButton(
                               icon: const Icon(
                                 Icons.delete_outline,
                                 color: _Brand.error,
-                                size: 20,
+                                size: 18,
                               ),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              visualDensity: VisualDensity.compact,
                               onPressed: () async {
                                 await _repo.deleteCategory(cat.id);
                                 _loadData();
                               },
                             ),
+                            const SizedBox(width: 10),
                             const Icon(
                               Icons.drag_handle_rounded,
                               color: Colors.black26,
+                              size: 18,
                             ),
                           ],
                         ),
@@ -1072,12 +1117,16 @@ class _FrameworkConfigScreenState extends State<FrameworkConfigScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Academic Periods',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black87,
+              const Flexible(
+                child: Text(
+                  'Academic Periods',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
                 ),
               ),
               TextButton.icon(
@@ -1085,7 +1134,11 @@ class _FrameworkConfigScreenState extends State<FrameworkConfigScreen> {
                 icon: const Icon(Icons.add, size: 18, color: _Brand.primary),
                 label: const Text(
                   'Add Term',
-                  style: TextStyle(color: _Brand.primary),
+                  style: TextStyle(color: _Brand.primary, fontSize: 13),
+                ),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  visualDensity: VisualDensity.compact,
                 ),
               ),
             ],
@@ -1150,7 +1203,12 @@ class _FrameworkConfigScreenState extends State<FrameworkConfigScreen> {
                     ),
                     title: Text(
                       period.name,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
                     ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -1159,24 +1217,33 @@ class _FrameworkConfigScreenState extends State<FrameworkConfigScreen> {
                           icon: const Icon(
                             Icons.edit_outlined,
                             color: Colors.black54,
-                            size: 20,
+                            size: 18,
                           ),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          visualDensity: VisualDensity.compact,
                           onPressed: () => _showAddPeriodDialog(period),
                         ),
+                        const SizedBox(width: 10),
                         IconButton(
                           icon: const Icon(
                             Icons.delete_outline,
                             color: _Brand.error,
-                            size: 20,
+                            size: 18,
                           ),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          visualDensity: VisualDensity.compact,
                           onPressed: () async {
                             await _repo.deletePeriod(period.id);
                             _loadData();
                           },
                         ),
+                        const SizedBox(width: 10),
                         const Icon(
                           Icons.drag_handle_rounded,
                           color: Colors.black26,
+                          size: 18,
                         ),
                       ],
                     ),

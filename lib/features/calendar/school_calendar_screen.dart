@@ -6,10 +6,10 @@ import 'repository/calendar_repository.dart';
 
 // ─── Unified Brand Palette ───────────────────────────────────────────────────
 class _Brand {
-  static const tealDark = Color(0xFF085041);
-  static const tealMid = Color(0xFF0F6E56);
-  static const teal = Color(0xFF1D9E75);
-  static const tealSurf = Color(0xFFEAF8F3);
+  static const primaryDark = Color(0xFF5352ED);
+  static const primaryMid = Color(0xFF4F46E5);
+  static const primary = Color(0xFF5A52FF);
+  static const primarySurf = Color(0xFFEEEDFE);
   static const charcoal = Color(0xFF1F2937);
   static const mutedText = Color(0xFF6B7280);
   static const bgSurface = Color(0xFFF9FAFB);
@@ -43,7 +43,7 @@ InputDecoration _buildInputDecoration({
     ),
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: _Brand.teal, width: 1.5),
+      borderSide: const BorderSide(color: _Brand.primary, width: 1.5),
     ),
   );
 }
@@ -179,57 +179,59 @@ class _SchoolCalendarScreenState extends State<SchoolCalendarScreen>
               ),
               content: ConstrainedBox(
                 constraints: BoxConstraints(
-                  // Optional: set a max height if you want to prevent it from taking the whole screen
                   maxHeight: MediaQuery.of(context).size.height * 0.6,
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: titleCtrl,
-                      autofocus: true,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                // ─── ADDED SingleChildScrollView HERE ────────────────────────
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: titleCtrl,
+                        autofocus: true,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        decoration: _buildInputDecoration(
+                          labelText: 'Event Title',
+                        ),
                       ),
-                      decoration: _buildInputDecoration(
-                        labelText: 'Event Title',
+                      const SizedBox(height: 14),
+                      DropdownButtonFormField<String>(
+                        value: selectedType,
+                        dropdownColor: Colors.white,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: _Brand.charcoal,
+                        ),
+                        decoration: _buildInputDecoration(
+                          labelText: 'Event Type',
+                        ),
+                        items: types
+                            .map(
+                              (t) => DropdownMenuItem(value: t, child: Text(t)),
+                            )
+                            .toList(),
+                        onChanged: (val) =>
+                            setModalState(() => selectedType = val!),
                       ),
-                    ),
-                    const SizedBox(height: 14),
-                    DropdownButtonFormField<String>(
-                      value: selectedType,
-                      dropdownColor: Colors.white,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: _Brand.charcoal,
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: descCtrl,
+                        maxLines: 3,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        decoration: _buildInputDecoration(
+                          labelText: 'Notes/Description',
+                        ),
                       ),
-                      decoration: _buildInputDecoration(
-                        labelText: 'Event Type',
-                      ),
-                      items: types
-                          .map(
-                            (t) => DropdownMenuItem(value: t, child: Text(t)),
-                          )
-                          .toList(),
-                      onChanged: (val) =>
-                          setModalState(() => selectedType = val!),
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: descCtrl,
-                      maxLines: 3,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      decoration: _buildInputDecoration(
-                        labelText: 'Notes/Description',
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               actions: [
@@ -245,7 +247,7 @@ class _SchoolCalendarScreenState extends State<SchoolCalendarScreen>
                 ),
                 FilledButton(
                   style: FilledButton.styleFrom(
-                    backgroundColor: _Brand.tealDark,
+                    backgroundColor: _Brand.primaryDark,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
@@ -312,7 +314,7 @@ class _SchoolCalendarScreenState extends State<SchoolCalendarScreen>
       case 'Meeting':
         return _Brand.blueAccent;
       default:
-        return _Brand.teal;
+        return _Brand.primary;
     }
   }
 
@@ -327,7 +329,7 @@ class _SchoolCalendarScreenState extends State<SchoolCalendarScreen>
       case 'Meeting':
         return _Brand.blueSurf;
       default:
-        return _Brand.tealSurf;
+        return _Brand.primarySurf;
     }
   }
 
@@ -362,7 +364,9 @@ class _SchoolCalendarScreenState extends State<SchoolCalendarScreen>
         surfaceTintColor: Colors.transparent,
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: _Brand.teal))
+          ? const Center(
+              child: CircularProgressIndicator(color: _Brand.primary),
+            )
           : Column(
               children: [
                 // Container wrapper for layout structural integrity
@@ -402,12 +406,12 @@ class _SchoolCalendarScreenState extends State<SchoolCalendarScreen>
                         fontSize: 13,
                       ),
                       todayTextStyle: const TextStyle(
-                        color: _Brand.tealMid,
+                        color: _Brand.primaryMid,
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
                       ),
                       todayDecoration: const BoxDecoration(
-                        color: _Brand.tealSurf,
+                        color: _Brand.primarySurf,
                         shape: BoxShape.circle,
                       ),
                       selectedTextStyle: const TextStyle(
@@ -416,17 +420,17 @@ class _SchoolCalendarScreenState extends State<SchoolCalendarScreen>
                         fontSize: 13,
                       ),
                       selectedDecoration: const BoxDecoration(
-                        color: _Brand.tealDark,
+                        color: _Brand.primaryDark,
                         shape: BoxShape.circle,
                       ),
-                      rangeHighlightColor: _Brand.tealSurf.withOpacity(0.5),
+                      rangeHighlightColor: _Brand.primarySurf.withOpacity(0.5),
                       rangeStartTextStyle: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
                       ),
                       rangeStartDecoration: const BoxDecoration(
-                        color: _Brand.tealDark,
+                        color: _Brand.primaryDark,
                         shape: BoxShape.circle,
                       ),
                       rangeEndTextStyle: const TextStyle(
@@ -435,12 +439,12 @@ class _SchoolCalendarScreenState extends State<SchoolCalendarScreen>
                         fontSize: 13,
                       ),
                       rangeEndDecoration: const BoxDecoration(
-                        color: _Brand.tealMid,
+                        color: _Brand.primaryMid,
                         shape: BoxShape.circle,
                       ),
                       markersMaxCount: 1,
                       markerDecoration: const BoxDecoration(
-                        color: _Brand.teal,
+                        color: _Brand.primary,
                         shape: BoxShape.circle,
                       ),
                       outsideDaysVisible: false,
@@ -456,21 +460,21 @@ class _SchoolCalendarScreenState extends State<SchoolCalendarScreen>
                       ),
                       leftChevronIcon: const Icon(
                         Icons.chevron_left_rounded,
-                        color: _Brand.tealMid,
+                        color: _Brand.primaryMid,
                       ),
                       rightChevronIcon: const Icon(
                         Icons.chevron_right_rounded,
-                        color: _Brand.tealMid,
+                        color: _Brand.primaryMid,
                       ),
                       formatButtonDecoration: BoxDecoration(
-                        color: _Brand.tealSurf,
+                        color: _Brand.primarySurf,
                         borderRadius: BorderRadius.circular(8.0),
                         border: Border.all(
-                          color: _Brand.teal.withOpacity(0.15),
+                          color: _Brand.primary.withOpacity(0.15),
                         ),
                       ),
                       formatButtonTextStyle: const TextStyle(
-                        color: _Brand.tealDark,
+                        color: _Brand.primaryDark,
                         fontWeight: FontWeight.bold,
                         fontSize: 11,
                       ),
@@ -605,7 +609,7 @@ class _SchoolCalendarScreenState extends State<SchoolCalendarScreen>
             ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _showAddEventModal,
-        backgroundColor: _Brand.tealDark,
+        backgroundColor: _Brand.primaryDark,
         foregroundColor: Colors.white,
         elevation: 2,
         icon: const Icon(Icons.add_rounded),

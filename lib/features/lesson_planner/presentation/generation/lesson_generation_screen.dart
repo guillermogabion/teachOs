@@ -1,9 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../data/models/lesson_plan_enums.dart';
 import 'lesson_generation_controller.dart';
 import 'lesson_section_card.dart';
+import '../../domain/export/lesson_plan_docx_exporter.dart';
 
 // ─── Reference Design Palette ────────────────────────────────────────────────
 class _AppTheme {
@@ -68,6 +73,10 @@ class _LessonGenerationScreenState extends State<LessonGenerationScreen> {
   final ScrollController _scrollController = ScrollController();
   LessonSectionType? _activeSection;
   bool _isProgrammaticScroll = false;
+
+  // Export-in-progress flag — disables the button and swaps its label
+  // for a spinner while the docx is being built/shared.
+  bool _isExporting = false;
 
   @override
   void initState() {
@@ -165,6 +174,35 @@ class _LessonGenerationScreenState extends State<LessonGenerationScreen> {
       curve: Curves.easeInOut,
     );
     _isProgrammaticScroll = false;
+  }
+
+  Future<void> _exportToDocx(LessonGenerationController controller) async {
+    setState(() => _isExporting = true);
+    try {
+      final bytes = await LessonPlanDocxExporter.export(
+        controller.plan,
+        controller.sections,
+      );
+
+      final fileName = LessonPlanDocxExporter.suggestedFileName(
+        controller.plan,
+      );
+      final tempDir = await getTemporaryDirectory();
+      final file = File('${tempDir.path}/$fileName.docx');
+      await file.writeAsBytes(bytes, flush: true);
+
+      if (!mounted) return;
+      await Share.shareXFiles([XFile(file.path)], text: fileName);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Couldn't export the lesson plan. Please try again."),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
   }
 
   @override
@@ -408,9 +446,9 @@ class _LessonGenerationScreenState extends State<LessonGenerationScreen> {
                           const SizedBox(width: 16),
                           Expanded(
                             child: ElevatedButton(
-                              onPressed: () {
-                                // TODO: Navigate to export flow
-                              },
+                              onPressed: _isExporting
+                                  ? null
+                                  : () => _exportToDocx(controller),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: _AppTheme.primary,
                                 padding: const EdgeInsets.symmetric(
@@ -421,14 +459,23 @@ class _LessonGenerationScreenState extends State<LessonGenerationScreen> {
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                               ),
-                              child: const Text(
-                                'Export',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
-                              ),
+                              child: _isExporting
+                                  ? const SizedBox(
+                                      height: 20,
+                                      width: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Text(
+                                      'Export',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.white,
+                                      ),
+                                    ),
                             ),
                           ),
                         ],

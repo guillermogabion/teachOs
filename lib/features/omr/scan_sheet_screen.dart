@@ -15,14 +15,26 @@ import 'repository/omr_repository.dart';
 import 'services/bubble_scanner_service.dart';
 
 class _Brand {
-  static const tealDark = Color(0xFF085041);
-  static const tealMid = Color(0xFF0F6E56);
-  static const teal = Color(0xFF1D9E75);
-  static const tealSurf = Color(0xFFEAF8F3);
-  static const redSurf = Color(0xFFFCEBEB);
-  static const redText = Color(0xFFA32D2D);
-  static const amberSurf = Color(0xFFFAEEDA);
-  static const amberText = Color(0xFF854F0B);
+  static const primary = Color(0xFF5352ED); // Vibrant Indigo/Purple
+  static const primaryLight = Color(0xFFEEEDFE); // Soft purple surface
+  static const background = Color(0xFFF8F9FC); // Modern off-white background
+  static const surface = Colors.white;
+  static const textPrimary = Color(0xFF1F2937);
+  static const textSecondary = Color(0xFF6B7280);
+
+  // Semantic Colors for Scanning Status
+  static const success = Color(0xFF10B981); // Emerald
+  static const successSurf = Color(0xFFECFDF5);
+  static const error = Color(0xFFEF4444); // Red
+  static const errorSurf = Color(0xFFFEF2F2);
+  static const warning = Color(0xFFF59E0B); // Amber
+  static const warningSurf = Color(0xFFFFFBEB);
+
+  static final subtleShadow = BoxShadow(
+    color: Colors.black.withOpacity(0.04),
+    blurRadius: 12,
+    offset: const Offset(0, 4),
+  );
 }
 
 class _RosterEntry {
@@ -115,11 +127,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
   String? _rosterError;
   _RosterEntry? _selectedStudent;
 
-  // The sheet's own fixed grading classification resolves to a real
-  // grade_items row lazily, on its first confirmed scan -- every scan
-  // after that (this session or a later one) reuses the same id instead
-  // of creating a duplicate gradebook task. Starts from whatever the
-  // sheet already has recorded (a prior scan in an earlier session).
   late String? _gradeItemId = widget.sheet.gradeItemId;
   String? _assessmentLabel;
 
@@ -139,10 +146,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
     _initCamera();
   }
 
-  /// Resolves the sheet's fixed category/subcategory/period ids into a
-  /// display string, e.g. "Written Works · Quizzes · Quarter 1". Purely
-  /// informational -- classification itself was already decided when the
-  /// sheet was created and isn't editable here.
   Future<void> _loadAssessmentLabel() async {
     final categoryId = widget.sheet.categoryId;
     final periodId = widget.sheet.periodId;
@@ -213,11 +216,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
         _rosterLoading = false;
       });
     } catch (e) {
-      // Fail loud, not silent: without this, a query error leaves _roster
-      // at its default empty list forever, and the only visible symptom
-      // is a Student dropdown that looks mysteriously disabled (Flutter
-      // greys out DropdownButtonFormField whenever items is empty) with no
-      // indication why.
       debugPrint('OMR roster load failed for section ${widget.section.id}: $e');
       if (!mounted) return;
       setState(() {
@@ -238,7 +236,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
       back,
       ResolutionPreset.max,
       enableAudio: false,
-      // FIX: Force YUV420 so we get raw grayscale sensor bytes reliably
       imageFormatGroup: ImageFormatGroup.yuv420,
     );
     _initFuture = _cameraController!.initialize().then((_) async {
@@ -273,7 +270,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
     _lastFrameCheckAt = now;
     _checkingFrame = true;
 
-    // FIX: Extract the raw Y-plane (grayscale) and pass dimensions explicitly
     final plane = image.planes.first;
     _scanner
         .checkFraming(plane.bytes, image.width, image.height, plane.bytesPerRow)
@@ -460,9 +456,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
     final student = _selectedStudent;
     if (outcome == null || details == null) return;
 
-    // Belt-and-suspenders: the Confirm & Save button is already disabled
-    // until a student is picked, but guard here too in case this is ever
-    // called from somewhere else.
     if (student == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Select who this score belongs to.')),
@@ -470,10 +463,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
       return;
     }
 
-    // The sheet was created without a grading classification (e.g. one
-    // made before this feature existed). There's nowhere in the gradebook
-    // to file the score, so send the teacher to fix that instead of
-    // silently dropping it or guessing.
     if (widget.sheet.categoryId == null || widget.sheet.periodId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -486,11 +475,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
       return;
     }
 
-    // If the scanner itself flagged this result (e.g. a row-count
-    // mismatch caused by a bad crop/warp), don't let a routine tap on
-    // "Confirm & Save" silently persist it -- the amber warning banner
-    // above is easy to miss while scrolling through the answer review
-    // list. Force an explicit second confirmation naming the problem.
     if (outcome.needsReview) {
       final proceed = await showDialog<bool>(
         context: context,
@@ -508,7 +492,7 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
               child: const Text('Retake instead'),
             ),
             TextButton(
-              style: TextButton.styleFrom(foregroundColor: _Brand.redText),
+              style: TextButton.styleFrom(foregroundColor: _Brand.error),
               onPressed: () => Navigator.pop(ctx, true),
               child: const Text('Save anyway'),
             ),
@@ -520,11 +504,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
 
     setState(() => _busy = true);
     try {
-      // Write the score into the real gradebook first -- creating the
-      // task (grade_items row) on this sheet's very first confirmed scan,
-      // reusing it (via _gradeItemId) on every scan after that -- so it's
-      // visible in Class Gradebook / Grade Category immediately, not just
-      // in this sheet's own OMR history.
       final gradeItemId = await _repo.syncScoreToGradebook(
         sectionId: widget.section.id,
         categoryId: widget.sheet.categoryId!,
@@ -547,10 +526,6 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
         details: details,
       );
 
-      // First time this sheet has ever been scored: persist the newly
-      // created task back onto the sheet so every later scan -- this
-      // session or a future one -- reuses it instead of creating a
-      // duplicate gradebook entry.
       if (_gradeItemId == null) {
         await _repo.setSheetGradeItemId(widget.sheet.id, gradeItemId);
         _gradeItemId = gradeItemId;
@@ -598,8 +573,10 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final inResultView = _lastOutcome != null;
+
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: inResultView ? _Brand.background : Colors.black,
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -607,18 +584,28 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
           children: [
             Text(
               widget.sheet.title,
-              style: const TextStyle(color: Colors.white, fontSize: 16),
+              style: TextStyle(
+                color: inResultView ? _Brand.textPrimary : Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
             ),
             Text(
               widget.section.name,
-              style: const TextStyle(color: Colors.white60, fontSize: 12),
+              style: TextStyle(
+                color: inResultView ? _Brand.textSecondary : Colors.white60,
+                fontSize: 12,
+              ),
             ),
           ],
         ),
-        backgroundColor: Colors.black,
-        iconTheme: const IconThemeData(color: Colors.white),
+        backgroundColor: inResultView ? _Brand.background : Colors.black,
+        elevation: 0,
+        iconTheme: IconThemeData(
+          color: inResultView ? _Brand.textPrimary : Colors.white,
+        ),
         actions: [
-          if (_lastOutcome == null)
+          if (!inResultView)
             IconButton(
               tooltip: 'Upload photo (testing)',
               icon: const Icon(Icons.upload_file_rounded),
@@ -629,7 +616,7 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          _lastOutcome != null ? _buildResultView() : _buildCameraView(),
+          inResultView ? _buildResultView() : _buildCameraView(),
           if (_busy || _capturing) _buildLoadingOverlay(),
         ],
       ),
@@ -655,7 +642,7 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const CircularProgressIndicator(
-              color: _Brand.teal,
+              color: _Brand.primaryLight,
               strokeWidth: 3.5,
             ),
             const SizedBox(height: 24),
@@ -685,14 +672,14 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
         Expanded(
           child: _cameraController == null
               ? const Center(
-                  child: CircularProgressIndicator(color: _Brand.teal),
+                  child: CircularProgressIndicator(color: _Brand.primary),
                 )
               : FutureBuilder(
                   future: _initFuture,
                   builder: (context, snapshot) {
                     if (snapshot.connectionState != ConnectionState.done) {
                       return const Center(
-                        child: CircularProgressIndicator(color: _Brand.teal),
+                        child: CircularProgressIndicator(color: _Brand.primary),
                       );
                     }
                     final framing = _lastFraming;
@@ -735,7 +722,7 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
                                         color: boxColor,
                                         width: 3,
                                       ),
-                                      borderRadius: BorderRadius.circular(12),
+                                      borderRadius: BorderRadius.circular(16),
                                     ),
                                   ),
                                 ),
@@ -749,7 +736,7 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 14,
-                                      vertical: 8,
+                                      vertical: 10,
                                     ),
                                     decoration: BoxDecoration(
                                       color: Colors.black.withOpacity(0.65),
@@ -783,14 +770,18 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
                                   if (!_autoCapturing &&
                                       _readyStreak > 0 &&
                                       _readyStreak < _readyStreakNeeded) ...[
-                                    const SizedBox(height: 6),
+                                    const SizedBox(height: 8),
                                     SizedBox(
                                       width: 120,
-                                      child: LinearProgressIndicator(
-                                        value:
-                                            _readyStreak / _readyStreakNeeded,
-                                        color: Colors.greenAccent.shade400,
-                                        backgroundColor: Colors.black45,
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(4),
+                                        child: LinearProgressIndicator(
+                                          value:
+                                              _readyStreak / _readyStreakNeeded,
+                                          color: Colors.greenAccent.shade400,
+                                          backgroundColor: Colors.black45,
+                                          minHeight: 6,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -806,18 +797,18 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
         ),
         Container(
           color: Colors.black,
-          padding: const EdgeInsets.symmetric(vertical: 20),
+          padding: const EdgeInsets.symmetric(vertical: 24),
           child: Center(
             child: GestureDetector(
               onTap: _captureAndScan,
               child: Container(
-                width: 68,
-                height: 68,
+                width: 72,
+                height: 72,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(color: Colors.white, width: 4),
                 ),
-                child: const Icon(Icons.circle, color: Colors.white, size: 50),
+                child: const Icon(Icons.circle, color: Colors.white, size: 54),
               ),
             ),
           ),
@@ -831,248 +822,369 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
     final pct = _lastTotal! > 0 ? (_lastScore! / _lastTotal! * 100) : 0.0;
 
     return Container(
-      color: Colors.white,
+      color: _Brand.background,
       child: Column(
         children: [
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: [
                 if (outcome.warpedImageJpeg != null) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.memory(
-                      outcome.warpedImageJpeg!,
-                      fit: BoxFit.contain,
+                  Container(
+                    decoration: BoxDecoration(
+                      color: _Brand.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [_Brand.subtleShadow],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: Image.memory(
+                        outcome.warpedImageJpeg!,
+                        fit: BoxFit.contain,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                 ],
-                if (_selectedStudent != null)
-                  Text(
-                    _selectedStudent!.name,
-                    style: const TextStyle(fontSize: 14, color: Colors.black54),
-                  ),
-                const SizedBox(height: 4),
-                Text(
-                  '$_lastScore / $_lastTotal',
-                  style: const TextStyle(
-                    fontSize: 36,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  '${pct.toStringAsFixed(1)}%',
-                  style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
-                ),
-                const SizedBox(height: 14),
+
+                // Score Header Card
                 Container(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
-                    color: _saved ? _Brand.tealSurf : _Brand.amberSurf,
-                    borderRadius: BorderRadius.circular(10),
+                    color: _Brand.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [_Brand.subtleShadow],
                   ),
-                  child: Row(
+                  child: Column(
                     children: [
-                      Icon(
-                        _saved
-                            ? Icons.check_circle_rounded
-                            : Icons.visibility_outlined,
-                        size: 18,
-                        color: _saved ? _Brand.tealDark : _Brand.amberText,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _saved
-                              ? "Saved to this sheet's results."
-                              : 'Review the answers below — nothing is '
-                                    'saved until you confirm.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: _saved ? _Brand.tealDark : _Brand.amberText,
+                      if (_selectedStudent != null)
+                        Text(
+                          _selectedStudent!.name,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                            color: _Brand.textSecondary,
                           ),
                         ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$_lastScore / $_lastTotal',
+                        style: const TextStyle(
+                          fontSize: 40,
+                          fontWeight: FontWeight.w700,
+                          color: _Brand.textPrimary,
+                        ),
                       ),
+                      Text(
+                        '${pct.toStringAsFixed(1)}%',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          color: _Brand.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: _saved
+                              ? _Brand.successSurf
+                              : _Brand.warningSurf,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              _saved
+                                  ? Icons.check_circle_rounded
+                                  : Icons.visibility_outlined,
+                              size: 20,
+                              color: _saved ? _Brand.success : _Brand.warning,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                _saved
+                                    ? "Saved to this sheet's results."
+                                    : 'Review the answers below — nothing is '
+                                          'saved until you confirm.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: _saved
+                                      ? _Brand.success
+                                      : _Brand.warning,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (outcome.warning != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: _Brand.warningSurf,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.warning_amber_rounded,
+                                size: 20,
+                                color: _Brand.warning,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  outcome.warning!,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                    color: _Brand.warning,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-                if (outcome.warning != null) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: _Brand.amberSurf,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.warning_amber_rounded,
-                          size: 18,
-                          color: _Brand.amberText,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            outcome.warning!,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: _Brand.amberText,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+
                 if (!_saved) ...[
-                  const SizedBox(height: 20),
-                  const Text(
-                    'Save To Gradebook',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Select who this score belongs to.',
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                  ),
-                  const SizedBox(height: 10),
-                  if (_rosterLoading)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  else if (_rosterError != null)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: _Brand.redSurf,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: _Brand.redText),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Couldn\'t load students for this class: '
-                            '$_rosterError',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: _Brand.redText,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          TextButton(
-                            onPressed: () {
-                              setState(() {
-                                _rosterLoading = true;
-                                _rosterError = null;
-                              });
-                              _loadRoster();
-                            },
-                            child: const Text('Retry'),
-                          ),
-                        ],
-                      ),
-                    )
-                  else if (_roster.isEmpty)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.orange.shade50,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.orange.shade200),
-                      ),
-                      child: Text(
-                        'No students are enrolled in ${widget.section.name}. '
-                        'Add students to this class before saving scans.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.orange.shade800,
-                        ),
-                      ),
-                    )
-                  else
-                    DropdownButtonFormField<_RosterEntry>(
-                      value: _selectedStudent,
-                      decoration: InputDecoration(
-                        labelText: 'Student',
-                        filled: true,
-                        fillColor: Colors.grey.shade50,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      items: _roster
-                          .map(
-                            (r) =>
-                                DropdownMenuItem(value: r, child: Text(r.name)),
-                          )
-                          .toList(),
-                      onChanged: (v) => setState(() => _selectedStudent = v),
-                    ),
-                  const SizedBox(height: 10),
-                  // Assessment type was fixed when this sheet was created --
-                  // shown here for confirmation only, not editable per scan.
+                  const SizedBox(height: 16),
+                  // Gradebook Settings Card
                   Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      color: Colors.grey.shade50,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.grey.shade300),
+                      color: _Brand.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [_Brand.subtleShadow],
                     ),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          Icons.assignment_outlined,
-                          size: 18,
-                          color: _assessmentLabel == null
-                              ? Colors.grey.shade600
-                              : _Brand.tealDark,
+                        const Text(
+                          'Save To Gradebook',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 16,
+                            color: _Brand.textPrimary,
+                          ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            _assessmentLabel ??
-                                (widget.sheet.categoryId == null
-                                    ? 'No grading type set on this sheet'
-                                    : 'Resolving assessment type…'),
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: _assessmentLabel == null
-                                  ? FontWeight.normal
-                                  : FontWeight.w600,
-                              color: _assessmentLabel == null
-                                  ? Colors.grey.shade600
-                                  : Colors.black87,
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Select who this score belongs to.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: _Brand.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        if (_rosterLoading)
+                          const Center(
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(vertical: 8),
+                              child: SizedBox(
+                                height: 24,
+                                width: 24,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: _Brand.primary,
+                                ),
+                              ),
                             ),
+                          )
+                        else if (_rosterError != null)
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: _Brand.errorSurf,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: _Brand.error.withOpacity(0.3),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Couldn\'t load students for this class: '
+                                  '$_rosterError',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: _Brand.error,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                TextButton(
+                                  onPressed: () {
+                                    setState(() {
+                                      _rosterLoading = true;
+                                      _rosterError = null;
+                                    });
+                                    _loadRoster();
+                                  },
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: _Brand.error,
+                                    padding: EdgeInsets.zero,
+                                    minimumSize: const Size(50, 30),
+                                  ),
+                                  child: const Text('Retry'),
+                                ),
+                              ],
+                            ),
+                          )
+                        else if (_roster.isEmpty)
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: _Brand.warningSurf,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: _Brand.warning.withOpacity(0.3),
+                              ),
+                            ),
+                            child: const Text(
+                              'No students are enrolled in this class. '
+                              'Add students before saving scans.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: _Brand.warning,
+                              ),
+                            ),
+                          )
+                        else
+                          DropdownButtonFormField<_RosterEntry>(
+                            value: _selectedStudent,
+                            decoration: InputDecoration(
+                              labelText: 'Student',
+                              labelStyle: const TextStyle(
+                                color: _Brand.textSecondary,
+                              ),
+                              filled: true,
+                              fillColor: _Brand.background,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide.none,
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 14,
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.expand_more_rounded,
+                              color: _Brand.textSecondary,
+                            ),
+                            items: _roster
+                                .map(
+                                  (r) => DropdownMenuItem(
+                                    value: r,
+                                    child: Text(
+                                      r.name,
+                                      style: const TextStyle(
+                                        color: _Brand.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) =>
+                                setState(() => _selectedStudent = v),
+                          ),
+                        const SizedBox(height: 16),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: _Brand.background,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.assignment_outlined,
+                                size: 20,
+                                color: _assessmentLabel == null
+                                    ? _Brand.textSecondary
+                                    : _Brand.primary,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  _assessmentLabel ??
+                                      (widget.sheet.categoryId == null
+                                          ? 'No grading type set on this sheet'
+                                          : 'Resolving assessment type…'),
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: _assessmentLabel == null
+                                        ? FontWeight.normal
+                                        : FontWeight.w600,
+                                    color: _assessmentLabel == null
+                                        ? _Brand.textSecondary
+                                        : _Brand.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
                 ],
-                const SizedBox(height: 20),
-                const Text(
-                  'Question Review',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                const SizedBox(height: 16),
+
+                // Question Review Container
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: _Brand.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [_Brand.subtleShadow],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Question Review',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                          color: _Brand.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      ...outcome.answers.map(_answerReviewRow),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 8),
-                ...outcome.answers.map(_answerReviewRow),
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: _saved ? _buildSavedActions() : _buildPendingActions(),
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: _Brand.surface,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.05),
+                  blurRadius: 10,
+                  offset: const Offset(0, -4),
+                ),
+              ],
+            ),
+            child: SafeArea(
+              top: false,
+              child: _saved ? _buildSavedActions() : _buildPendingActions(),
+            ),
           ),
         ],
       ),
@@ -1086,14 +1198,21 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
           child: OutlinedButton.icon(
             onPressed: _busy ? null : _rejectScan,
             style: OutlinedButton.styleFrom(
-              foregroundColor: _Brand.redText,
-              side: const BorderSide(color: _Brand.redText),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              foregroundColor: _Brand.error,
+              side: const BorderSide(color: _Brand.error),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
-            icon: const Icon(Icons.close_rounded, size: 18),
+            icon: const Icon(Icons.close_rounded, size: 20),
             label: const FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text('Reject & Retake', maxLines: 1),
+              child: Text(
+                'Reject & Retake',
+                maxLines: 1,
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
             ),
           ),
         ),
@@ -1101,8 +1220,11 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
         Expanded(
           child: FilledButton.icon(
             style: FilledButton.styleFrom(
-              backgroundColor: _Brand.tealMid,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              backgroundColor: _Brand.primary,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
             onPressed:
                 (_busy ||
@@ -1111,10 +1233,14 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
                     widget.sheet.periodId == null)
                 ? null
                 : _confirmSave,
-            icon: const Icon(Icons.check_rounded, size: 18),
+            icon: const Icon(Icons.check_rounded, size: 20),
             label: const FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text('Confirm & Save', maxLines: 1),
+              child: Text(
+                'Confirm & Save',
+                maxLines: 1,
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
             ),
           ),
         ),
@@ -1128,20 +1254,38 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
         Expanded(
           child: OutlinedButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Done'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _Brand.textPrimary,
+              side: const BorderSide(color: _Brand.textSecondary),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: const Text(
+              'Done',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
           ),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: _Brand.tealMid,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              backgroundColor: _Brand.primary,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
             onPressed: _scanNext,
             child: const FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text('Scan Next Student', maxLines: 1),
+              child: Text(
+                'Scan Next Student',
+                maxLines: 1,
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
             ),
           ),
         ),
@@ -1154,32 +1298,45 @@ class _ScanSheetScreenState extends State<ScanSheetScreen> {
     String label;
     switch (a.confidence) {
       case ScanConfidence.high:
-        bg = a.answer == null ? Colors.grey.shade100 : _Brand.tealSurf;
-        fg = a.answer == null ? Colors.grey.shade600 : _Brand.tealDark;
+        bg = a.answer == null ? _Brand.background : _Brand.successSurf;
+        fg = a.answer == null ? _Brand.textSecondary : _Brand.success;
         label = a.answer ?? 'blank';
       case ScanConfidence.blank:
-        bg = Colors.grey.shade100;
-        fg = Colors.grey.shade600;
+        bg = _Brand.background;
+        fg = _Brand.textSecondary;
         label = 'blank';
       case ScanConfidence.low:
-        bg = _Brand.redSurf;
-        fg = _Brand.redText;
+        bg = _Brand.errorSurf;
+        fg = _Brand.error;
         label = '${a.answer} (needs review)';
     }
     return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
-          SizedBox(width: 28, child: Text('Q${a.questionNumber}')),
+          SizedBox(
+            width: 36,
+            child: Text(
+              'Q${a.questionNumber}',
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                color: _Brand.textPrimary.withOpacity(0.7),
+              ),
+            ),
+          ),
           Expanded(
             child: Text(
               label,
-              style: TextStyle(color: fg, fontWeight: FontWeight.w600),
+              style: TextStyle(
+                color: fg,
+                fontWeight: FontWeight.w600,
+                fontSize: 15,
+              ),
             ),
           ),
         ],

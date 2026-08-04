@@ -1,9 +1,3 @@
-// android/app/build.gradle.kts
-//
-// This is the FULL file — use it to replace what's currently there,
-// not merge. It restores the plugins {}, flutter {}, and dependencies {}
-// blocks that were dropped, plus the noCompress addition.
-
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -51,6 +45,16 @@ android {
 
     buildTypes {
         release {
+            // Made explicit rather than relying on whatever implicit
+            // default was making :app:minifyReleaseWithR8 run — R8 was
+            // clearly shrinking (hence the missing-class failure) even
+            // though this file never said so.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")

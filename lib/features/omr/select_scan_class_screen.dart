@@ -15,10 +15,18 @@ import 'models/omr_models.dart';
 import 'scan_sheet_screen.dart';
 
 class _Brand {
-  static const tealDark = Color(0xFF085041);
-  static const tealMid = Color(0xFF0F6E56);
-  static const teal = Color(0xFF1D9E75);
-  static const tealSurf = Color(0xFFEAF8F3);
+  static const primary = Color(0xFF5352ED); // Vibrant Indigo/Purple
+  static const primaryLight = Color(0xFFEEEDFE); // Soft purple surface
+  static const background = Color(0xFFF8F9FC); // Modern off-white background
+  static const surface = Colors.white;
+  static const textPrimary = Color(0xFF1F2937);
+  static const textSecondary = Color(0xFF6B7280);
+
+  static final subtleShadow = BoxShadow(
+    color: Colors.black.withOpacity(0.04),
+    blurRadius: 12,
+    offset: const Offset(0, 4),
+  );
 }
 
 class SelectScanClassScreen extends StatefulWidget {
@@ -51,19 +59,26 @@ class _SelectScanClassScreenState extends State<SelectScanClassScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: _Brand.background,
       appBar: AppBar(
-        title: const Text('Select Class'),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
+        title: const Text(
+          'Select Class',
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            color: _Brand.textPrimary,
+          ),
+        ),
+        backgroundColor: _Brand.background,
+        foregroundColor: _Brand.textPrimary,
         elevation: 0,
+        centerTitle: true,
       ),
       body: FutureBuilder<List<Section>>(
         future: _sectionsFuture,
         builder: (context, snapshot) {
           if (!snapshot.hasData) {
             return const Center(
-              child: CircularProgressIndicator(color: _Brand.teal),
+              child: CircularProgressIndicator(color: _Brand.primary),
             );
           }
           final sections = snapshot.data!;
@@ -74,17 +89,36 @@ class _SelectScanClassScreenState extends State<SelectScanClassScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.groups_2_outlined,
-                      size: 48,
-                      color: Colors.grey.shade300,
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: const BoxDecoration(
+                        color: _Brand.primaryLight,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.groups_2_outlined,
+                        size: 48,
+                        color: _Brand.primary,
+                      ),
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'No active classes for this school year.\n'
+                    const SizedBox(height: 20),
+                    const Text(
+                      'No active classes for this school year.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: _Brand.textPrimary,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 16,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
                       'Archived classes can\'t be scanned into.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey.shade500),
+                      style: TextStyle(
+                        color: _Brand.textSecondary,
+                        fontSize: 14,
+                      ),
                     ),
                   ],
                 ),
@@ -92,9 +126,9 @@ class _SelectScanClassScreenState extends State<SelectScanClassScreen> {
             );
           }
           return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
             itemCount: sections.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            separatorBuilder: (_, __) => const SizedBox(height: 12),
             itemBuilder: (context, i) => _classCard(sections[i]),
           );
         },
@@ -103,55 +137,67 @@ class _SelectScanClassScreenState extends State<SelectScanClassScreen> {
   }
 
   Widget _classCard(Section section) {
-    return InkWell(
-      onTap: () => _openScan(section),
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.grey.shade200),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: _Brand.tealSurf,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Center(
-                child: Text(
-                  'G${section.gradeLevel}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: _Brand.tealDark,
+    return Container(
+      decoration: BoxDecoration(
+        color: _Brand.surface,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [_Brand.subtleShadow],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _openScan(section),
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: _Brand.primaryLight,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Center(
+                    child: Text(
+                      'G${section.gradeLevel}',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: _Brand.primary,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                section.name,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.black87,
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Text(
+                    section.name,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: _Brand.textPrimary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: const BoxDecoration(
+                    color: _Brand.background,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 14,
+                    color: _Brand.primary,
+                  ),
+                ),
+              ],
             ),
-            const Icon(
-              Icons.chevron_right_rounded,
-              size: 20,
-              color: Colors.black26,
-            ),
-          ],
+          ),
         ),
       ),
     );

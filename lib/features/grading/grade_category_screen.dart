@@ -711,19 +711,21 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
 
           // RIGHT PANEL: Scrollable Tasks & Scores
           filteredItemIds.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 40,
-                  ),
-                  child: Text(
-                    _periods.isEmpty
-                        ? 'No academic periods setup.'
-                        : 'No $_displayName recorded for this term.',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: _Brand.mutedText,
-                      fontSize: 13,
+              ? Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 40,
+                    ),
+                    child: Text(
+                      _periods.isEmpty
+                          ? 'No academic periods setup.'
+                          : 'No $_displayName recorded for this term.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: _Brand.mutedText,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
                 )
@@ -741,49 +743,74 @@ class _GradeCategoryScreenState extends State<GradeCategoryScreen> {
                       columns: [
                         ...filteredItemIds.map((itemId) {
                           final item = _gradeItems[itemId]!;
+                          // FIX: delete "X" now stays fully inside this
+                          // column's own SizedBox (no negative Positioned
+                          // offsets), so it can no longer get painted over
+                          // by the next column and stolen out from under
+                          // your tap. It's also wrapped in Material+InkWell
+                          // with real padding, so the actual hit target is
+                          // ~25x25 instead of the old bare 14px icon.
                           return DataColumn(
                             label: SizedBox(
-                              width: 64,
+                              width: 70,
                               child: Stack(
                                 clipBehavior: Clip.none,
+                                alignment: Alignment.topCenter,
                                 children: [
-                                  Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.center,
-                                    children: [
-                                      Text(
-                                        item['title'],
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          color: _Brand.charcoal,
-                                          fontSize: 12,
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 14),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          item['title'],
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            color: _Brand.charcoal,
+                                            fontSize: 12,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                          maxLines: 1,
+                                          textAlign: TextAlign.center,
                                         ),
-                                        overflow: TextOverflow.ellipsis,
-                                        maxLines: 1,
-                                        textAlign: TextAlign.center,
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        '/${item['max_points']}',
-                                        style: const TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w500,
-                                          color: _Brand.mutedText,
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '/${item['max_points']}',
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w500,
+                                            color: _Brand.mutedText,
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                   Positioned(
-                                    top: -4,
-                                    right: -8,
-                                    child: GestureDetector(
-                                      onTap: () => _deleteGradeItem(itemId),
-                                      child: const Icon(
-                                        Icons.close_rounded,
-                                        size: 14,
-                                        color: _Brand.mutedText,
+                                    top: 0,
+                                    right: 4,
+                                    child: Material(
+                                      color: Colors.white,
+                                      shape: CircleBorder(
+                                        side: BorderSide(
+                                          color: _Brand.redText,
+                                          width: 1.2,
+                                        ),
+                                      ),
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        onTap: () => _deleteGradeItem(itemId),
+                                        child: const Padding(
+                                          padding: EdgeInsets.all(6.0),
+                                          child: Icon(
+                                            Icons.close_rounded,
+                                            size: 13,
+                                            color: _Brand.redText,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),

@@ -5,11 +5,9 @@ import '../../services/question_pdf_service.dart';
 
 // ─── Brand Palette (Updated to match TeachOS Indigo/Purple) ────────────
 class _Brand {
-  static const primaryDark = Color(0xFF5352ED); // Darker shade for contrast
-  static const primary = Color(0xFF5352ED); // Main prominent purple
-  static const primarySurf = Color(
-    0xFFF3F2FF,
-  ); // Light background for chips/icons
+  static const primaryDark = Color(0xFF5352ED);
+  static const primary = Color(0xFF5352ED);
+  static const primarySurf = Color(0xFFF3F2FF);
   static const charcoal = Color(0xFF1F2937);
   static const mutedText = Color(0xFF6B7280);
   static const bgSurface = Color(0xFFF9FAFB);
@@ -44,16 +42,17 @@ class _Bloom {
   ];
 }
 
-// Border radius modified to 8px to match inputs in the screenshot
-InputDecoration _inputDeco(String label, {String? hint}) => InputDecoration(
-  labelText: label,
+// ─── Shared UI Helpers ───────────────────────────────────────────────────
+
+// Updated to match the mockup's standard form fields (no floating labels)
+InputDecoration _inputDeco({String? hint}) => InputDecoration(
   hintText: hint,
-  labelStyle: const TextStyle(
-    fontSize: 13,
-    color: Colors.black54,
-    fontWeight: FontWeight.w500,
+  hintStyle: const TextStyle(
+    fontSize: 14,
+    color: Colors.black45,
+    fontWeight: FontWeight.w400,
   ),
-  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
   filled: true,
   fillColor: Colors.white,
   enabledBorder: OutlineInputBorder(
@@ -71,6 +70,19 @@ InputDecoration _inputDeco(String label, {String? hint}) => InputDecoration(
   focusedErrorBorder: OutlineInputBorder(
     borderRadius: BorderRadius.circular(8),
     borderSide: BorderSide(color: Colors.red.shade400, width: 1.5),
+  ),
+);
+
+// Helper for standard external form labels as seen in the "Quiz Generator" mockup
+Widget _fieldLabel(String text) => Padding(
+  padding: const EdgeInsets.only(bottom: 6),
+  child: Text(
+    text,
+    style: const TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      color: _Brand.charcoal,
+    ),
   ),
 );
 
@@ -106,16 +118,15 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
     });
   }
 
-  // ─── Unified PDF Export & Print ───
   Future<void> _handlePdfAction(
     QuestionTopic topic, {
     required bool isPrint,
   }) async {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('Preparing PDF...'),
+      const SnackBar(
+        content: Text('Preparing PDF...'),
         backgroundColor: _Brand.primary,
-        duration: const Duration(seconds: 1),
+        duration: Duration(seconds: 1),
       ),
     );
 
@@ -177,26 +188,33 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
     final result = await showDialog<QuestionTopic?>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
           existing == null ? 'New Topic' : 'Edit Topic',
           style: const TextStyle(
             fontWeight: FontWeight.bold,
-            fontSize: 15,
+            fontSize: 16,
             color: _Brand.charcoal,
           ),
         ),
         content: Form(
           key: formKey,
-          child: TextFormField(
-            controller: titleCtrl,
-            autofocus: true,
-            decoration: _inputDeco(
-              'Topic Name',
-              hint: 'e.g. Fraction Operations, Newton\'s Laws',
-            ),
-            validator: (v) =>
-                (v == null || v.trim().isEmpty) ? 'Name is required.' : null,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _fieldLabel('Topic Name'),
+              TextFormField(
+                controller: titleCtrl,
+                autofocus: true,
+                decoration: _inputDeco(
+                  hint: 'e.g. Fraction Operations, Newton\'s Laws',
+                ),
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Name is required.'
+                    : null,
+              ),
+            ],
           ),
         ),
         actions: [
@@ -204,11 +222,15 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
             onPressed: () => Navigator.pop(ctx, null),
             child: const Text(
               'Cancel',
-              style: TextStyle(color: _Brand.mutedText),
+              style: TextStyle(
+                color: _Brand.mutedText,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
+              elevation: 0,
               backgroundColor: _Brand.primary,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
@@ -227,7 +249,10 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
                 if (ctx.mounted) Navigator.pop(ctx, existing);
               }
             },
-            child: Text(existing == null ? 'Create' : 'Save'),
+            child: Text(
+              existing == null ? 'Create' : 'Save',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
           ),
         ],
       ),
@@ -244,32 +269,38 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text(
           'Delete Topic?',
           style: TextStyle(
             fontWeight: FontWeight.bold,
-            fontSize: 15,
+            fontSize: 16,
             color: _Brand.charcoal,
           ),
         ),
         content: Text(
           '"${topic.title}" contains $count question${count != 1 ? 's' : ''}. '
           'All questions inside will also be deleted.',
-          style: const TextStyle(fontSize: 13, color: _Brand.mutedText),
+          style: const TextStyle(fontSize: 14, color: _Brand.mutedText),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text(
               'Cancel',
-              style: TextStyle(color: _Brand.mutedText),
+              style: TextStyle(
+                color: _Brand.mutedText,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Colors.red),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
+            child: const Text(
+              'Delete',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
           ),
         ],
       ),
@@ -296,14 +327,16 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
       appBar: AppBar(
         title: const Text(
           'Question Bank',
-          style: TextStyle(color: _Brand.charcoal, fontWeight: FontWeight.bold),
+          style: TextStyle(
+            color: _Brand.charcoal,
+            fontWeight: FontWeight.bold,
+            fontSize: 18,
+          ),
         ),
         backgroundColor: Colors.white,
         elevation: 0,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(color: _Brand.border, height: 1),
-        ),
+        scrolledUnderElevation: 0,
+        centerTitle: false,
       ),
       body: _loadingTopics
           ? const Center(
@@ -313,13 +346,14 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
           ? _buildEmptyState()
           : _buildTopicGrid(),
       floatingActionButton: FloatingActionButton.extended(
+        elevation: 0,
         onPressed: () => _openTopicDialog(),
         backgroundColor: _Brand.primary,
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add_rounded),
         label: const Text(
           'New Topic',
-          style: TextStyle(fontWeight: FontWeight.w700),
+          style: TextStyle(fontWeight: FontWeight.w600),
         ),
       ),
     );
@@ -358,7 +392,7 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
               'Tap + to create your first topic.\nTopics persist across all school years.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 14,
                 color: _Brand.mutedText,
                 height: 1.5,
               ),
@@ -437,8 +471,8 @@ class _TopicCard extends StatelessWidget {
         border: Border.all(color: _Brand.border.withOpacity(0.5)),
         boxShadow: [
           BoxShadow(
-            color: _Brand.charcoal.withOpacity(0.04),
-            blurRadius: 10,
+            color: _Brand.charcoal.withOpacity(0.03),
+            blurRadius: 12,
             offset: const Offset(0, 4),
           ),
         ],
@@ -477,6 +511,7 @@ class _TopicCard extends StatelessWidget {
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
+                      elevation: 4,
                       onSelected: (value) {
                         if (value == 'print') onPrint();
                         if (value == 'share') onShare();
@@ -715,12 +750,12 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text(
           'Delete Question?',
           style: TextStyle(
             fontWeight: FontWeight.bold,
-            fontSize: 15,
+            fontSize: 16,
             color: _Brand.charcoal,
           ),
         ),
@@ -728,20 +763,26 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
           item.questionText.length > 80
               ? '${item.questionText.substring(0, 80)}…'
               : item.questionText,
-          style: const TextStyle(fontSize: 13, color: _Brand.mutedText),
+          style: const TextStyle(fontSize: 14, color: _Brand.mutedText),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text(
               'Cancel',
-              style: TextStyle(color: _Brand.mutedText),
+              style: TextStyle(
+                color: _Brand.mutedText,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Colors.red),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
+            child: const Text(
+              'Delete',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
           ),
         ],
       ),
@@ -809,10 +850,16 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
       appBar: AppBar(
         title: Text(
           widget.topic.title,
-          style: const TextStyle(color: _Brand.charcoal, fontSize: 16),
+          style: const TextStyle(
+            color: _Brand.charcoal,
+            fontWeight: FontWeight.bold,
+            fontSize: 18,
+          ),
         ),
         backgroundColor: Colors.white,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: false,
         iconTheme: const IconThemeData(color: _Brand.charcoal),
         actions: [
           if (_isExporting)
@@ -876,10 +923,6 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
             ),
           const SizedBox(width: 8),
         ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(color: _Brand.border, height: 1),
-        ),
       ),
       body: Column(
         children: [
@@ -888,13 +931,14 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        elevation: 0,
         onPressed: _openQuestionDialog,
         backgroundColor: _Brand.primary,
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add_rounded),
         label: const Text(
           'Add Question',
-          style: TextStyle(fontWeight: FontWeight.w700),
+          style: TextStyle(fontWeight: FontWeight.w600),
         ),
       ),
     );
@@ -903,12 +947,12 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
   Widget _buildSearchAndFilters() {
     return Container(
       color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: Column(
         children: [
           TextField(
             controller: _searchCtrl,
-            decoration: _inputDeco('Search questions…').copyWith(
+            decoration: _inputDeco(hint: 'Search questions…').copyWith(
               isDense: true,
               fillColor: _Brand.bgSurface,
               prefixIcon: const Icon(
@@ -1007,7 +1051,7 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
         border: Border.all(color: _Brand.border.withOpacity(0.5)),
         boxShadow: [
           BoxShadow(
-            color: _Brand.charcoal.withOpacity(0.05),
+            color: _Brand.charcoal.withOpacity(0.03),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -1106,7 +1150,7 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
                         child: Text(
                           '$l. ${c.value}',
                           style: const TextStyle(
-                            fontSize: 13,
+                            fontSize: 14,
                             color: _Brand.mutedText,
                           ),
                         ),
@@ -1146,14 +1190,14 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
       fg = const Color(0xFF1D4ED8);
     }
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
         label,
-        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: fg),
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg),
       ),
     );
   }
@@ -1210,7 +1254,7 @@ class _TopicQuestionsScreenState extends State<TopicQuestionsScreen> {
               subtitle,
               textAlign: TextAlign.center,
               style: const TextStyle(
-                fontSize: 13,
+                fontSize: 14,
                 color: _Brand.mutedText,
                 height: 1.5,
               ),
@@ -1377,7 +1421,7 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                         child: Text(
                           widget.isEditing ? 'Edit Question' : 'New Question',
                           style: const TextStyle(
-                            fontSize: 16,
+                            fontSize: 18,
                             fontWeight: FontWeight.bold,
                             color: _Brand.charcoal,
                           ),
@@ -1400,8 +1444,9 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          _fieldLabel('Question Type'),
                           DropdownButtonFormField<String>(
-                            decoration: _inputDeco('Question Type'),
+                            decoration: _inputDeco(),
                             dropdownColor: Colors.white,
                             value: _type,
                             items: _QType.all
@@ -1419,11 +1464,12 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                               if (v != null) _onTypeChanged(v);
                             },
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 16),
+
+                          _fieldLabel('Question Text'),
                           TextFormField(
                             controller: widget.textCtrl,
                             decoration: _inputDeco(
-                              'Question Text',
                               hint:
                                   'e.g. What is the capital of the Philippines?',
                             ),
@@ -1433,13 +1479,13 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                                 : null,
                           ),
                           const SizedBox(height: 20),
+
                           if (_QType.hasChoices(_type)) ...[
-                            _sectionLabel(
+                            _fieldLabel(
                               _type == 'True/False'
                                   ? 'Choices (fixed)'
                                   : 'Answer Choices',
                             ),
-                            const SizedBox(height: 8),
                             ..._choiceCtrl.asMap().entries.map((entry) {
                               const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
                               final letter = entry.key < letters.length
@@ -1461,7 +1507,7 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                                         child: Text(
                                           letter,
                                           style: const TextStyle(
-                                            fontSize: 12,
+                                            fontSize: 13,
                                             fontWeight: FontWeight.w700,
                                             color: _Brand.primaryDark,
                                           ),
@@ -1474,9 +1520,9 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                                         controller: entry.value,
                                         readOnly: isTF,
                                         decoration: _inputDeco(
-                                          'Choice $letter',
+                                          hint: 'Enter choice $letter...',
                                         ),
-                                        style: const TextStyle(fontSize: 13),
+                                        style: const TextStyle(fontSize: 14),
                                         validator: (v) {
                                           if (isTF) return null;
                                           if (entry.key < 2 &&
@@ -1522,8 +1568,8 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                               ),
                             const SizedBox(height: 10),
                           ],
-                          _sectionLabel('Difficulty Level'),
-                          const SizedBox(height: 8),
+
+                          _fieldLabel('Difficulty Level'),
                           Wrap(
                             spacing: 8,
                             runSpacing: 6,
@@ -1548,7 +1594,7 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                                 labelStyle: TextStyle(
                                   color: on ? Colors.white : _Brand.charcoal,
                                   fontWeight: FontWeight.w600,
-                                  fontSize: 12,
+                                  fontSize: 13,
                                 ),
                                 checkmarkColor: Colors.white,
                                 shape: RoundedRectangleBorder(
@@ -1558,8 +1604,8 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                             }).toList(),
                           ),
                           const SizedBox(height: 20),
-                          _sectionLabel("Bloom's Taxonomy Level"),
-                          const SizedBox(height: 8),
+
+                          _fieldLabel("Bloom's Taxonomy Level"),
                           Wrap(
                             spacing: 8,
                             runSpacing: 6,
@@ -1586,7 +1632,7 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                                       ? Colors.white
                                       : const Color(0xFF1D4ED8),
                                   fontWeight: FontWeight.w600,
-                                  fontSize: 12,
+                                  fontSize: 13,
                                 ),
                                 checkmarkColor: Colors.white,
                                 shape: RoundedRectangleBorder(
@@ -1595,19 +1641,21 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                               );
                             }).toList(),
                           ),
-                          const SizedBox(height: 28),
+                          const SizedBox(height: 32),
+
                           SizedBox(
                             width: double.infinity,
                             child: ElevatedButton(
                               onPressed: _saving ? null : _save,
                               style: ElevatedButton.styleFrom(
+                                elevation: 0,
                                 backgroundColor: _Brand.primary,
                                 foregroundColor: Colors.white,
                                 padding: const EdgeInsets.symmetric(
-                                  vertical: 14,
+                                  vertical: 16,
                                 ),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
+                                  borderRadius: BorderRadius.circular(10),
                                 ),
                               ),
                               child: _saving
@@ -1625,7 +1673,7 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
                                           : 'Add to Bank',
                                       style: const TextStyle(
                                         fontWeight: FontWeight.w700,
-                                        fontSize: 14,
+                                        fontSize: 15,
                                       ),
                                     ),
                             ),
@@ -1642,14 +1690,4 @@ class _QuestionFormSheetState extends State<_QuestionFormSheet> {
       ),
     );
   }
-
-  Widget _sectionLabel(String text) => Text(
-    text,
-    style: const TextStyle(
-      fontSize: 12,
-      fontWeight: FontWeight.w700,
-      color: _Brand.mutedText,
-      letterSpacing: 0.4,
-    ),
-  );
 }

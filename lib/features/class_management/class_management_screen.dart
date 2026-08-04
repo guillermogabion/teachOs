@@ -193,10 +193,13 @@ class _ClassManagementScreenState extends State<ClassManagementScreen>
       backgroundColor: _AppTheme.background,
       elevation: 0,
       centerTitle: true,
-      leading: IconButton(
-        icon: const Icon(Icons.arrow_back, color: _AppTheme.textDark),
-        onPressed: () => Navigator.pop(context),
-      ),
+      // No `leading` set on purpose: this screen is a bottom-nav tab root
+      // (see MainLayout's IndexedStack), never a pushed route, so there's
+      // nothing to pop back to — a hardcoded Navigator.pop(context) here
+      // crashed with `_history.isNotEmpty is not true`. Leaving `leading`
+      // unset lets AppBar fall back to its own Navigator.canPop(context)
+      // check, so no back button shows here, but one would correctly
+      // reappear if this screen is ever legitimately pushed elsewhere.
       title: const Text(
         'Current Classes',
         style: TextStyle(

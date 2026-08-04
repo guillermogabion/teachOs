@@ -10,6 +10,7 @@ import '../domain/question_generator.dart';
 import '../domain/question_models.dart';
 import '../data/lesson_file_type.dart';
 import '../data/lesson_text_extractor.dart';
+import '../domain/saved_quiz.dart';
 
 // ─── Reference Design Palette ────────────────────────────────────────────────
 class _AppTheme {
@@ -540,9 +541,22 @@ class _LessonQuestionGenScreenState extends State<LessonQuestionGenScreen> {
               const SizedBox(width: 16),
               Expanded(
                 child: ElevatedButton(
-                  onPressed: () {
-                    // Logic to proceed / save the quiz
-                  },
+                  onPressed: _questions.isEmpty
+                      ? null
+                      : () {
+                          // Package the generated questions into a SavedQuiz
+                          final quizToSave = SavedQuiz(
+                            title:
+                                'AI Quiz (${_questions.length} Questions)', // You can change or make this customizable
+                            createdAt: DateTime.now(),
+                            language:
+                                _resolvedLanguage ?? LessonLanguage.english,
+                            questions: _questions,
+                          );
+
+                          // Pop and return the saved quiz back to QuizListScreen
+                          Navigator.pop(context, quizToSave);
+                        },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: _AppTheme.primary,
                     padding: const EdgeInsets.symmetric(vertical: 16),

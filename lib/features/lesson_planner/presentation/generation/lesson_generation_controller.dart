@@ -7,6 +7,7 @@ import '../../data/models/lesson_section_model.dart';
 import '../../domain/ai/lesson_ai_client.dart';
 import '../../domain/ai/qwen_lesson_generator.dart';
 import '../../domain/prompt_builder/section_summary_builder.dart';
+import '../../domain/ai_error_messages.dart';
 
 /// Manages the 9 generated sections for one LessonPlan. Every operation
 /// here is scoped to a single section — generating or regenerating one
@@ -99,13 +100,13 @@ class LessonGenerationController extends ChangeNotifier {
         for (final s in _sections)
           if (s.sectionType == type) updated else s,
       ];
-    } on LessonGenerationCancelledException {
+    } on LessonGenerationCancelledException catch (e) {
       // User left mid-generation. Nothing to save, and this isn't an
       // error to surface — just note it so generateAllUngenerated()
       // knows to stop instead of moving on to the next section.
-      _lastGenerationCancelled = true;
+      if (!_disposed) _errors[type] = AiErrorMessages.friendlyMessage(e);
     } on LessonGenerationException catch (e) {
-      if (!_disposed) _errors[type] = e.message;
+      if (!_disposed) _errors[type] = AiErrorMessages.friendlyMessage(e);
     } finally {
       _loading.remove(type);
       _safeNotify();

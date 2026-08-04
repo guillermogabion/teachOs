@@ -6,6 +6,23 @@ import '../class_management/models/section_model.dart';
 import '../class_management/repositories/section_repository.dart';
 import '../../../core/database/database_service.dart';
 
+// ─── Unified Brand Palette ───────────────────────────────────────────────────
+class _Brand {
+  static const primaryDark = Color(0xFF5352ED);
+  static const primaryMid = Color(0xFF4F46E5);
+  static const primary = Color(0xFF5A52FF);
+  static const primarySurf = Color(0xFFEEEDFE);
+  static const charcoal = Color(0xFF1F2937);
+  static const mutedText = Color(0xFF6B7280);
+  static const bgSurface = Color(0xFFF9FAFB);
+  static const amberWarning = Color(0xFFD97706);
+  static const amberSurf = Color(0xFFFEF3C7);
+  static const redText = Color(0xFFDC2626);
+  static const redSurf = Color(0xFFFEE2E2);
+  static const blueAccent = Color(0xFF2563EB);
+  static const blueSurf = Color(0xFFDBEAFE);
+}
+
 class RandomStudentPickerScreen extends StatefulWidget {
   const RandomStudentPickerScreen({super.key});
 
@@ -53,13 +70,14 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
   }
 
   Color _getWheelColor(int index) {
+    // Updated to match TeachOS dynamic branding
     final colors = [
-      Colors.pink.shade400,
-      Colors.teal.shade400,
-      Colors.orange.shade400,
-      Colors.indigo.shade400,
-      Colors.amber.shade500,
-      Colors.cyan.shade600,
+      _Brand.primary,
+      _Brand.blueAccent,
+      const Color(0xFF7C3AED), // Deep purple
+      _Brand.primaryMid,
+      _Brand.amberWarning,
+      const Color(0xFF0D9488), // Teal accent
     ];
     return colors[index % colors.length];
   }
@@ -169,14 +187,18 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(Icons.person_pin_rounded, size: 64, color: Colors.pink.shade300),
+        const Icon(
+          Icons.person_pin_rounded,
+          size: 64,
+          color: _Brand.primaryMid,
+        ),
         const SizedBox(height: 16),
-        Text(
+        const Text(
           'ONE STUDENT REMAINING',
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.bold,
-            color: Colors.grey.shade500,
+            color: _Brand.mutedText,
             letterSpacing: 1,
           ),
         ),
@@ -187,7 +209,7 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
           style: const TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.w900,
-            color: Colors.black87,
+            color: _Brand.charcoal,
           ),
         ),
       ],
@@ -201,19 +223,19 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
     }
 
     return Scaffold(
-      backgroundColor: Colors.grey.shade100,
+      backgroundColor: _Brand.bgSurface,
       appBar: AppBar(
         title: const Text(
           'Random Student Picker',
-          style: TextStyle(fontWeight: FontWeight.bold),
+          style: TextStyle(fontWeight: FontWeight.bold, color: _Brand.charcoal),
         ),
         backgroundColor: Colors.white,
         elevation: 0,
         bottom: TabBar(
           controller: _tabController,
-          labelColor: Colors.pink.shade600,
-          unselectedLabelColor: Colors.grey.shade600,
-          indicatorColor: Colors.pink.shade600,
+          labelColor: _Brand.primaryDark,
+          unselectedLabelColor: _Brand.mutedText,
+          indicatorColor: _Brand.primaryDark,
           indicatorWeight: 3,
           tabs: const [
             Tab(text: 'Active Classes'),
@@ -222,7 +244,9 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
         ),
       ),
       body: _loadingClasses
-          ? const Center(child: CircularProgressIndicator(color: Colors.pink))
+          ? const Center(
+              child: CircularProgressIndicator(color: _Brand.primary),
+            )
           : TabBarView(
               controller: _tabController,
               children: [
@@ -245,14 +269,14 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
             Icon(
               Icons.folder_off_rounded,
               size: 48,
-              color: Colors.grey.shade400,
+              color: Colors.grey.shade300,
             ),
             const SizedBox(height: 12),
             Text(
               isActivePool
                   ? 'No active classes configured for this school year.'
                   : 'No archived class structures detected.',
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+              style: const TextStyle(color: _Brand.mutedText, fontSize: 13),
             ),
           ],
         ),
@@ -286,15 +310,16 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: (isActivePool ? Colors.pink : Colors.blueGrey)
-                          .withOpacity(0.1),
+                      color: isActivePool
+                          ? _Brand.primarySurf
+                          : Colors.grey.shade100,
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
                       Icons.casino_rounded,
                       color: isActivePool
-                          ? Colors.pink.shade600
-                          : Colors.blueGrey.shade600,
+                          ? _Brand.primaryDark
+                          : _Brand.mutedText,
                       size: 24,
                     ),
                   ),
@@ -308,7 +333,7 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
-                            color: Colors.black87,
+                            color: _Brand.charcoal,
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -320,24 +345,24 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.grey.shade200,
+                                color: _Brand.bgSurface,
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
                                 section.schoolYearId,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
-                                  color: Colors.grey.shade700,
+                                  color: _Brand.mutedText,
                                 ),
                               ),
                             ),
                             const SizedBox(width: 8),
                             Text(
                               '$totalCount Students total',
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 12,
-                                color: Colors.grey.shade500,
+                                color: _Brand.mutedText,
                               ),
                             ),
                           ],
@@ -347,7 +372,7 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
                   ),
                   Icon(
                     Icons.arrow_forward_ios_rounded,
-                    color: Colors.grey.shade400,
+                    color: Colors.grey.shade300,
                     size: 16,
                   ),
                 ],
@@ -367,7 +392,7 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
       backgroundColor: Colors.white,
       appBar: AppBar(
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.black87),
+          icon: const Icon(Icons.arrow_back_rounded, color: _Brand.charcoal),
           onPressed: () => setState(() => _selectedSection = null),
         ),
         title: Column(
@@ -376,14 +401,14 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
             Text(
               sectionTitle,
               style: const TextStyle(
-                color: Colors.black87,
+                color: _Brand.charcoal,
                 fontWeight: FontWeight.bold,
                 fontSize: 16,
               ),
             ),
             Text(
               'School Year ${_selectedSection!.schoolYearId}',
-              style: TextStyle(color: Colors.grey.shade500, fontSize: 12),
+              style: const TextStyle(color: _Brand.mutedText, fontSize: 12),
             ),
           ],
         ),
@@ -391,14 +416,16 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
         elevation: 0,
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh_rounded, color: Colors.teal),
+            icon: const Icon(Icons.refresh_rounded, color: _Brand.primaryMid),
             tooltip: 'Reset Picking Pool',
             onPressed: _resetRosterPool,
           ),
         ],
       ),
       body: _loadingRoster
-          ? const Center(child: CircularProgressIndicator(color: Colors.pink))
+          ? const Center(
+              child: CircularProgressIndicator(color: _Brand.primary),
+            )
           : _errorMessage != null
           ? Center(
               child: Padding(
@@ -406,7 +433,7 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
                 child: Text(
                   'Database Error:\n$_errorMessage',
                   style: const TextStyle(
-                    color: Colors.red,
+                    color: _Brand.redText,
                     fontWeight: FontWeight.bold,
                   ),
                   textAlign: TextAlign.center,
@@ -431,7 +458,7 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
+                        color: _Brand.bgSurface,
                         borderRadius: BorderRadius.circular(30),
                         border: Border.all(
                           color: Colors.grey.shade200,
@@ -440,10 +467,10 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
                       ),
                       child: Text(
                         'POOL RUNTIME: ${_remainingStudents.length} / ${_currentClassRoster.length} REMAINING',
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
-                          color: Colors.grey.shade600,
+                          color: _Brand.mutedText,
                           letterSpacing: 0.5,
                         ),
                       ),
@@ -454,11 +481,11 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
                   // Primary Display Section (Optimized layout tree)
                   Expanded(
                     child: _remainingStudents.isEmpty
-                        ? Center(
+                        ? const Center(
                             child: Text(
                               'ALL STUDENTS PICKED',
                               style: TextStyle(
-                                color: Colors.grey.shade400,
+                                color: _Brand.mutedText,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
@@ -522,19 +549,19 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: Colors.green.shade50,
+                        color: _Brand.blueSurf,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(
-                          color: Colors.green.shade200,
+                          color: Colors.blue.shade200,
                           width: 2,
                         ),
                       ),
                       child: Column(
                         children: [
-                          Text(
+                          const Text(
                             'WINNER!',
                             style: TextStyle(
-                              color: Colors.green.shade700,
+                              color: _Brand.blueAccent,
                               fontWeight: FontWeight.bold,
                               letterSpacing: 1,
                             ),
@@ -547,7 +574,7 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
                             style: const TextStyle(
                               fontSize: 22,
                               fontWeight: FontWeight.w900,
-                              color: Colors.black87,
+                              color: _Brand.charcoal,
                             ),
                           ),
                         ],
@@ -564,7 +591,7 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
                         ? null
                         : _spinWheel,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.pink.shade600,
+                      backgroundColor: _Brand.primaryDark,
                       foregroundColor: Colors.white,
                       disabledBackgroundColor: Colors.grey.shade300,
                       padding: const EdgeInsets.symmetric(vertical: 18),
@@ -593,7 +620,7 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
                         ? null
                         : () => setState(() => _selectedSection = null),
                     style: TextButton.styleFrom(
-                      foregroundColor: Colors.grey.shade600,
+                      foregroundColor: _Brand.mutedText,
                     ),
                     child: const Text(
                       'Return to Class Selection',
@@ -616,7 +643,7 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
             Icon(
               Icons.person_off_rounded,
               size: 48,
-              color: Colors.grey.shade400,
+              color: Colors.grey.shade300,
             ),
             const SizedBox(height: 16),
             const Text(
@@ -624,14 +651,14 @@ class _RandomStudentPickerScreenState extends State<RandomStudentPickerScreen>
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
-                color: Colors.black87,
+                color: _Brand.charcoal,
               ),
             ),
             const SizedBox(height: 6),
-            Text(
+            const Text(
               'To execute recursive recitations, link records within the student directory database architecture first.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey.shade500, fontSize: 13),
+              style: TextStyle(color: _Brand.mutedText, fontSize: 13),
             ),
           ],
         ),

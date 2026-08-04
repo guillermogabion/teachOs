@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:teacheros/features/demographics/demographic_screen.dart';
+// import 'package:teacheros/features/demographics/demographic_screen.dart';
+import 'package:teacheros/features/demographics/presentation/demographic_screen.dart';
 import '../attendance/repository/attendance_repository.dart';
 import '../class_management/class_management_screen.dart';
+import '../class_management/class_roster_screen.dart';
 import '../class_management/models/section_model.dart';
 import '../class_management/repositories/section_repository.dart';
 import '../student_sis/student_list_screen.dart';
@@ -12,7 +14,7 @@ import '../assessment/question_bank_screen.dart';
 import '../calendar/school_calendar_screen.dart';
 import '../assignments/assignment_dashboard_screen.dart';
 import '../toolkit/random_student_picker_screen.dart';
-import '../settings/screens/backup_settings_screen.dart';
+import '../settings/screens/settings_screen.dart';
 import '../calendar/repository/calendar_repository.dart';
 import '../assignments/legacy_assignments_screen.dart';
 import '../omr/answer_key_sheet_list_screen.dart';
@@ -25,6 +27,7 @@ import 'package:teacheros/ai/generation/llm_runner.dart';
 import 'package:teacheros/ai/ai_service.dart';
 import 'package:teacheros/ai/ai_test_screen.dart';
 import '../question_builder/presentation/lesson_question_gen_screen.dart';
+import '../question_builder/presentation/question_list_screen.dart';
 
 // ─── Updated Brand Palette (Pastels) ──────────────────────────────────────────
 class _Brand {
@@ -148,18 +151,19 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   List<_QAItem> get _quickAccessItems => [
     _QAItem(
-      title: 'Classes',
-      icon: Icons.school_outlined,
-      iconBg: _Brand.amberSurf,
-      iconColor: _Brand.amberText,
-      screen: const ClassManagementScreen(),
+      title: 'Students',
+      icon: Icons.groups_outlined,
+      iconBg: _Brand.blueSurf,
+      iconColor: _Brand.blueText,
+      screen: const StudentListScreen(),
     ),
     _QAItem(
       title: 'AI Quiz',
       icon: Icons.psychology_outlined,
       iconBg: _Brand.purpleSurf,
       iconColor: _Brand.purpleText,
-      screen: LessonQuestionGenScreen(runner: _aiTestRunner),
+      // screen: GeneratedQuestionsListPage(runner: _aiTestRunner),
+      screen: QuizListScreen(runner: _aiTestRunner),
     ),
     _QAItem(
       title: 'Lesson Plan',
@@ -178,11 +182,11 @@ class _DashboardScreenState extends State<DashboardScreen>
       feature: 'gradebook',
     ),
     _QAItem(
-      title: 'Students',
-      icon: Icons.groups_outlined,
-      iconBg: _Brand.blueSurf,
-      iconColor: _Brand.blueText,
-      screen: const StudentListScreen(),
+      title: 'Classes',
+      icon: Icons.school_outlined,
+      iconBg: _Brand.amberSurf,
+      iconColor: _Brand.amberText,
+      screen: const ClassManagementScreen(),
     ),
     _QAItem(
       title: 'Attendance',
@@ -234,7 +238,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       icon: Icons.tune_outlined,
       iconBg: _Brand.graySurf,
       iconColor: _Brand.grayText,
-      screen: const BackupSettingsScreen(),
+      screen: const SettingsScreen(),
     ),
   ];
 
@@ -617,7 +621,12 @@ class _DashboardScreenState extends State<DashboardScreen>
       color: Colors.transparent,
       child: InkWell(
         onTap: () {
-          // Handle class tap
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ClassRosterScreen(section: section),
+            ),
+          ).then((_) => _loadSections());
         },
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 18.0),

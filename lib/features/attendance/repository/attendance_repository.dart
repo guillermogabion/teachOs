@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:intl/intl.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 import '../../../core/database/database_service.dart';
 
@@ -273,9 +274,6 @@ class AttendanceRepository {
 
     final allAttendance = await db.rawQuery('SELECT * FROM attendance');
     debugPrint('TOTAL ROWS IN ATTENDANCE: ${allAttendance.length}');
-    for (var row in allAttendance) {
-      debugPrint('Row: $row');
-    }
 
     return {
       'totalEnrolled': studentSummary.first['totalEnrolled'] as int? ?? 0,
@@ -285,5 +283,204 @@ class AttendanceRepository {
       'presentToday': attendanceSummary.first['totalPresent'] as int? ?? 0,
       'absentToday': attendanceSummary.first['totalAbsent'] as int? ?? 0,
     };
+  }
+
+  /// Total enrolled = has an enrollment into a section that is NOT
+  /// archived, on the currently active school year. Deliberately a
+  /// fixed definition (INNER JOINs, no LEFT JOINs) rather than
+  /// filterable like getAdvancedAnalytics above — this is meant to be
+  /// a canonical "who's actually enrolled right now" count, independent
+  /// of whatever the page's own filter dropdowns are set to.
+  Future<Map<String, int>> getEnrollmentGenderDistribution() async {
+    final db = await _dbService.database;
+
+    // TEMPORARY DEBUG — remove after confirming is_active values
+    final debugRows = await db.rawQuery(
+      'SELECT id, name, is_active FROM school_years',
+    );
+    debugPrint('SCHOOL YEARS: $debugRows');
+
+    final rows = await db.rawQuery('''
+    SELECT 
+      COUNT(DISTINCT s.id) as total,
+      COUNT(DISTINCT CASE WHEN s.gender = 'Male' THEN s.id END) as males,
+      COUNT(DISTINCT CASE WHEN s.gender = 'Female' THEN s.id END) as females
+    FROM students s
+    INNER JOIN enrollments e ON CAST(s.id AS TEXT) = e.student_id
+    INNER JOIN sections sec ON e.section_id = sec.id
+    INNER JOIN school_years sy ON sec.school_year_id = sy.id
+    WHERE sec.is_archived = 0 AND sy.is_active = 1
+  ''');
+
+    return {
+      'total': rows.first['total'] as int? ?? 0,
+      'males': rows.first['males'] as int? ?? 0,
+      'females': rows.first['females'] as int? ?? 0,
+    };
+  }
+
+  /// Percentage of attendance records marked PRESENT for the given
+  /// month/year (defaults to the current calendar month if either is
+  /// omitted). Deliberately tied to the screen's existing Month/Year
+  /// filter dropdowns rather than a fixed definition — a monthly rate
+  /// is exactly what those filters already let a teacher pick.
+  Future<double> getMonthlyAttendanceRate({String? month, String? year}) async {
+    final db = await _dbService.database;
+    final now = DateTime.now();
+    final targetMonth = month ?? DateFormat('MM').format(now);
+    final targetYear = year ?? DateFormat('yyyy').format(now);
+
+    final rows = await db.rawQuery(
+      '''
+      SELECT 
+        COUNT(CASE WHEN UPPER(TRIM(status)) = 'PRESENT' THEN 1 END) as present,
+        COUNT(*) as total
+      FROM attendance
+      WHERE strftime('%m', date) = ? AND strftime('%Y', date) = ?
+    ''',
+      [targetMonth, targetYear],
+    );
+
+    final present = rows.first['present'] as int? ?? 0;
+    final total = rows.first['total'] as int? ?? 0;
+    return total > 0 ? (present / total) * 100 : 0.0;
+  }
+
+  /// Attendance rate per month for the most recent [months] months with
+  /// any recorded data. Always trailing/all-time, regardless of the
+  /// page's Month/Year filters — a single filtered month can't show a
+  /// "trend" on its own.
+  Future<List<Map<String, dynamic>>> getAttendanceTrend({
+    int months = 6,
+  }) async {
+    final db = await _dbService.database;
+    final rows = await db.rawQuery(
+      '''
+      SELECT 
+        strftime('%Y-%m', date) as month,
+        COUNT(CASE WHEN UPPER(TRIM(status)) = 'PRESENT' THEN 1 END) as present,
+        COUNT(*) as total
+      FROM attendance
+      GROUP BY month
+      ORDER BY month DESC
+      LIMIT ?
+    ''',
+      [months],
+    );
+
+    final trend = rows.map((r) {
+      final present = r['present'] as int? ?? 0;
+      final total = r['total'] as int? ?? 0;
+      return {
+        'month': r['month'] as String,
+        'rate': total > 0 ? (present / total) * 100 : 0.0,
+      };
+    }).toList();
+
+    return trend.reversed.toList(); // chronological order for the chart
+  }
+
+  /// Flags students whose absence rate meets or exceeds [minAbsenceRate]
+  /// (default 10%, matching the "Missing 10%+ of recorded school days"
+  /// threshold shown on the Chronic Absentees card).
+  ///
+  /// Scoped to [startDate]..[endDate] (inclusive, format YYYY-MM-DD) when
+  /// provided -- e.g. the current quarter or school year -- so a student
+  /// who improved recently isn't still flagged because of old records
+  /// outside that window. Pass null for both to fall back to all-time
+  /// (not recommended for the demographics screen; prefer scoping to the
+  /// active grading period or school year there).
+  ///
+  /// Returns one row per flagged student, ordered by absence rate
+  /// descending (worst attendance first), each with:
+  /// - full_name
+  /// - absences (count of records where status = ABSENT within range)
+  /// - totalRecords (count of all attendance records for that student
+  ///   within range)
+  Future<List<Map<String, dynamic>>> getChronicAbsentees({
+    double minAbsenceRate = 0.10,
+    String? startDate,
+    String? endDate,
+  }) async {
+    final db = await _dbService.database;
+
+    final dateFilter = (startDate != null && endDate != null)
+        ? 'AND a.date BETWEEN ? AND ?'
+        : '';
+
+    final dateArgs = <dynamic>[
+      if (startDate != null && endDate != null) ...[startDate, endDate],
+    ];
+
+    final rows = await db.rawQuery('''
+SELECT
+    s.id AS student_id,
+    s.full_name,
+
+    COUNT(a.id) AS totalRecords,
+
+    COUNT(
+        CASE
+            WHEN UPPER(TRIM(a.status)) = 'PRESENT'
+            THEN 1
+        END
+    ) AS presentCount,
+
+    COUNT(
+        CASE
+            WHEN UPPER(TRIM(a.status)) = 'ABSENT'
+            THEN 1
+        END
+    ) AS absences,
+
+    CAST(
+        COUNT(
+            CASE
+                WHEN UPPER(TRIM(a.status)) = 'ABSENT'
+                THEN 1
+            END
+        ) AS REAL
+    ) / COUNT(a.id) AS absenceRate
+
+FROM students s
+INNER JOIN attendance a
+    ON CAST(s.id AS TEXT) = a.student_id
+
+WHERE 1=1
+$dateFilter
+
+GROUP BY
+    s.id,
+    s.full_name
+
+ORDER BY
+    absenceRate DESC
+''', dateArgs);
+
+    debugPrint("==========================================");
+    debugPrint("CHRONIC ABSENTEE DEBUG");
+    debugPrint("Threshold: $minAbsenceRate");
+    debugPrint("Rows Returned: ${rows.length}");
+
+    for (final row in rows) {
+      debugPrint(row.toString());
+    }
+
+    debugPrint("==========================================");
+
+    // Apply the filtering in Dart temporarily
+    final chronic = rows.where((row) {
+      final rate = (row['absenceRate'] as num).toDouble();
+      return rate >= minAbsenceRate;
+    }).toList();
+
+    debugPrint("========== CHRONIC FILTER ==========");
+    debugPrint("Qualified: ${chronic.length}");
+
+    for (final row in chronic) {
+      debugPrint(row.toString());
+    }
+
+    return chronic;
   }
 }

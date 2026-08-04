@@ -80,6 +80,11 @@ class ExcelExportService {
   static const int _termMaleStartRow = 11; // row 12
   static const int _termFemaleStartRow = 62; // row 63
 
+  // Upper bound on students-per-gender the template has rows for. Used only
+  // to know how far down to clear stale data before writing -- matches the
+  // real DepEd Class Record template's row allowance (50 male + 50 female).
+  static const int _maxStudentsPerGender = 50;
+
   // ── TERM sheets: Written/Oral Works block (0-based cols) ─────────────────
   static const int _wwSlot1Col = 5;
   static const int _wwSlot2Col = 6;
@@ -301,24 +306,41 @@ class ExcelExportService {
     required List<Map<String, dynamic>> allCategories,
     required List<Map<String, dynamic>> allGradeItems,
     required Map<String, Map<String, double>> studentScores,
+    // Absolute path to a teacher-supplied template (from
+    // GradingFramework.customTemplatePath). When null, or when the file no
+    // longer exists on disk, falls back to the bundled default template so
+    // export never breaks just because a custom file was moved/deleted.
+    String? customTemplatePath,
   }) async {
     try {
       // ── Load template ─────────────────────────────────────────────────────
-      final ByteData data = await rootBundle.load(
-        'assets/templates/E-Class_Record_Template.xlsx',
-      );
-      final Uint8List templateBytes = data.buffer.asUint8List(
-        data.offsetInBytes,
-        data.lengthInBytes,
-      );
+      Uint8List templateBytes;
+      bool usingCustomTemplate = false;
 
-      // Decode inside its own try/catch to give a clearer error if the asset
-      // itself is corrupted or the wrong file was bundled.
+      if (customTemplatePath != null && customTemplatePath.isNotEmpty) {
+        final customFile = File(customTemplatePath);
+        if (await customFile.exists()) {
+          templateBytes = await customFile.readAsBytes();
+          usingCustomTemplate = true;
+        } else {
+          print(
+            '[ExcelExport] Custom template not found at $customTemplatePath — falling back to bundled default.',
+          );
+          templateBytes = await _loadBundledTemplateBytes();
+        }
+      } else {
+        templateBytes = await _loadBundledTemplateBytes();
+      }
+
+      // Decode inside its own try/catch to give a clearer error if the
+      // template — bundled or custom — is corrupted or the wrong file.
       late final Excel excelDoc;
       try {
         excelDoc = Excel.decodeBytes(templateBytes);
       } catch (e) {
-        print('[ExcelExport] Failed to decode template: $e');
+        print(
+          '[ExcelExport] Failed to decode ${usingCustomTemplate ? 'custom' : 'bundled'} template: $e',
+        );
         return null;
       }
 
@@ -329,13 +351,17 @@ class ExcelExportService {
 
       if (inputSheet == null) {
         print(
-          '[ExcelExport] Template missing INPUT sheet. Available sheets: ${excelDoc.tables.keys.toList()}',
+          '[ExcelExport] ${usingCustomTemplate ? 'Custom' : 'Bundled'} template missing INPUT sheet. '
+          '${usingCustomTemplate ? 'Custom templates must keep a sheet named exactly "INPUT". ' : ''}'
+          'Available sheets: ${excelDoc.tables.keys.toList()}',
         );
         return null;
       }
       if (term1Sheet == null) {
         print(
-          '[ExcelExport] Template missing TERM1 sheet. Available sheets: ${excelDoc.tables.keys.toList()}',
+          '[ExcelExport] ${usingCustomTemplate ? 'Custom' : 'Bundled'} template missing TERM1 sheet. '
+          '${usingCustomTemplate ? 'Custom templates must keep a sheet named exactly "TERM1". ' : ''}'
+          'Available sheets: ${excelDoc.tables.keys.toList()}',
         );
         return null;
       }
@@ -458,6 +484,17 @@ class ExcelExportService {
                 hasValidPeriod(i),
           )
           .toList();
+
+      // ── Clear stale name/score cells ──────────────────────────────────────
+      // A template isn't always guaranteed blank: if someone attaches an
+      // already-filled-in class record as a "custom template" (e.g. a
+      // previous export reused by mistake), or a smaller class follows a
+      // bigger one on a shared framework's template, leftover names/scores
+      // from whatever was in those cells before would otherwise survive
+      // untouched in any row this export doesn't happen to overwrite. Wipe
+      // the full name+score grid first so only this export's own data ever
+      // ends up in the output.
+      _clearWorkArea(inputSheet, term1Sheet);
 
       // ── Write HPS row ─────────────────────────────────────────────────────
       _writeHps(term1Sheet, tasks: wwTasks, slotCols: _wwSlotCols);
@@ -596,6 +633,14 @@ class ExcelExportService {
   // PRIVATE HELPERS
   // =========================================================================
 
+  /// Loads the bundled default Class Record template from assets.
+  static Future<Uint8List> _loadBundledTemplateBytes() async {
+    final ByteData data = await rootBundle.load(
+      'assets/templates/E-Class_Record_Template.xlsx',
+    );
+    return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  }
+
   /// Fixes layout for rows 1–6 on each sheet after template is loaded:
   ///  • "Class Record" (A1) — horizontally and vertically centered
   ///  • Label cells (REGION, DIVISION, SCHOOL NAME, SCHOOL ID, SCHOOL YEAR) — right-justified
@@ -657,6 +702,43 @@ class ExcelExportService {
         horizontalAlignVal: HorizontalAlign.Right,
       );
     }
+  }
+
+  /// Blanks every name/score cell this export could possibly write to,
+  /// across the full [_maxStudentsPerGender] row allowance for both
+  /// genders (not just however many students the current class actually
+  /// has), plus the HPS row. Run this before writing anything else so a
+  /// template that already had data in it -- a reused prior export, or a
+  /// bigger class's leftovers on a shared framework's template -- can't
+  /// leave any of that behind in rows this export doesn't touch.
+  static void _clearWorkArea(Sheet inputSheet, Sheet term1Sheet) {
+    final allSlotCols = [..._wwSlotCols, ..._ptSlotCols, ..._stSlotCols];
+
+    for (final col in allSlotCols) {
+      _clearCell(term1Sheet, col: col, row: _hpsRow);
+    }
+
+    final rowRanges = [
+      [_inputMaleStartRow, _inputMaleStartRow + _maxStudentsPerGender - 1],
+      [_inputFemaleStartRow, _inputFemaleStartRow + _maxStudentsPerGender - 1],
+    ];
+    for (final range in rowRanges) {
+      for (int r = range[0]; r <= range[1]; r++) {
+        _clearCell(inputSheet, col: _inputNameCol, row: r);
+        _clearCell(term1Sheet, col: _inputNameCol, row: r);
+        for (final col in allSlotCols) {
+          _clearCell(term1Sheet, col: col, row: r);
+        }
+      }
+    }
+  }
+
+  static void _clearCell(Sheet sheet, {required int col, required int row}) {
+    sheet
+        .cell(CellIndex.indexByColumnRow(columnIndex: col, rowIndex: row))
+        .value = TextCellValue(
+      '',
+    );
   }
 
   static void _writeHps(

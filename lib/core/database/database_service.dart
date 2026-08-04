@@ -10,6 +10,16 @@ class DatabaseService {
   static final DatabaseService instance = DatabaseService._init();
   static Database? _database;
 
+  // ✅ Single source of truth for the schema version. Referenced by both
+  // openDatabase() calls below AND by backup_service.dart when stamping a
+  // restored database's user_version. Previously the restore path hardcoded
+  // "2" independently of this number, which drifted as the schema evolved —
+  // a restored db got tagged as version 2, then reopening it here at
+  // version 22 replayed every migration 3->22 against data that already had
+  // that schema, causing "table X already exists" (e.g. lesson_plans from
+  // the v17 migration) right after every successful restore.
+  static const int currentVersion = 22;
+
   DatabaseService._init();
 
   Future<Database> get database async {
@@ -33,7 +43,7 @@ class DatabaseService {
         path,
         options: OpenDatabaseOptions(
           version:
-              19, // v11: topic-based QB  v12: choices column  v14: OMR answer keys / scan results  v15: scan_results.grade_item_id  v16: answer_key_sheets grading classification  v17: AI Lesson Planner tables  v18: sections.start_time/end_time (optional class schedule)  v19: sections.schedule_days (which days a class meets)
+              currentVersion, // v11: topic-based QB  v12: choices column  v14: OMR answer keys / scan results  v15: scan_results.grade_item_id  v16: answer_key_sheets grading classification  v17: AI Lesson Planner tables  v18: sections.start_time/end_time (optional class schedule)  v19: sections.schedule_days (which days a class meets)  v20: derive active school year  v21: grading_frameworks.custom_template_path (teacher-supplied Excel Class Record template)  v22: license_state table (DB-backed licensing incl. beta trial)
           onCreate: _createDB,
           onConfigure: _onConfigure,
           onUpgrade: _onUpgrade,
@@ -45,7 +55,7 @@ class DatabaseService {
     return await openDatabase(
       path,
       version:
-          19, // v11: topic-based QB  v12: choices column  v14: OMR answer keys / scan results  v15: scan_results.grade_item_id  v16: answer_key_sheets grading classification  v17: AI Lesson Planner tables  v18: sections.start_time/end_time (optional class schedule)  v19: sections.schedule_days (which days a class meets)
+          currentVersion, // v11: topic-based QB  v12: choices column  v14: OMR answer keys / scan results  v15: scan_results.grade_item_id  v16: answer_key_sheets grading classification  v17: AI Lesson Planner tables  v18: sections.start_time/end_time (optional class schedule)  v19: sections.schedule_days (which days a class meets)  v20: derive active school year  v21: grading_frameworks.custom_template_path (teacher-supplied Excel Class Record template)  v22: license_state table (DB-backed licensing incl. beta trial)
       password: password,
       onCreate: _createDB,
       onConfigure: _onConfigure,
@@ -419,6 +429,77 @@ class DatabaseService {
         await db.execute('ALTER TABLE sections ADD COLUMN schedule_days TEXT;');
       }
     }
+
+    // MIGRATION 19 -> 20: is_active was added to school_years but
+    // nothing has ever actually set it -- every row sits at its
+    // DEFAULT 0 forever, breaking any query that filters on the active
+    // year (e.g. enrollment gender distribution). Derive the correct
+    // active year from whichever non-archived sections/classes
+    // actually reference it, since that's the only reliable signal
+    // for "which year is really in use" that already exists.
+    if (oldVersion < 20) {
+      final referencedYears = await db.rawQuery(
+        'SELECT DISTINCT school_year_id FROM sections WHERE is_archived = 0',
+      );
+
+      if (referencedYears.isNotEmpty) {
+        // If more than one year is somehow referenced, prefer the most
+        // recent one (ids sort as "2026-2027" etc., so max = latest)
+        // rather than guessing which the user actually wants active.
+        final yearIds =
+            referencedYears.map((r) => r['school_year_id'] as String).toList()
+              ..sort();
+        final activeYearId = yearIds.last;
+
+        await db.update('school_years', {'is_active': 0});
+        await db.update(
+          'school_years',
+          {'is_active': 1},
+          where: 'id = ?',
+          whereArgs: [activeYearId],
+        );
+      }
+    }
+
+    // MIGRATION 20 -> 21: grading_frameworks.custom_template_path. Lets a
+    // framework point at a teacher-supplied Excel Class Record template
+    // (the DepEd form changes from time to time, e.g. per school year or
+    // curriculum revision) instead of the one bundled with the app. NULL
+    // means "use the bundled default template", so every existing
+    // framework keeps exporting exactly as before until a teacher
+    // explicitly attaches one.
+    if (oldVersion < 21) {
+      final cols = await db.rawQuery('PRAGMA table_info(grading_frameworks)');
+      final colNames = cols.map((c) => c['name'] as String).toList();
+      if (!colNames.contains('custom_template_path')) {
+        await db.execute(
+          'ALTER TABLE grading_frameworks ADD COLUMN custom_template_path TEXT;',
+        );
+      }
+    }
+
+    // MIGRATION 21 -> 22: license_state. Moves licensing (including the
+    // beta trial grant) off SharedPreferences and into the same database
+    // as everything else -- a single row (id = 1) holding the whole
+    // license snapshot LicenseService used to keep in prefs.
+    if (oldVersion < 22) {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS license_state (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          device_id TEXT,
+          is_activated INTEGER NOT NULL DEFAULT 0,
+          is_beta INTEGER NOT NULL DEFAULT 0,
+          license_key TEXT,
+          email TEXT,
+          status TEXT,
+          plan_name TEXT,
+          max_devices INTEGER,
+          activated_at TEXT,
+          expires_at TEXT,
+          last_validated_at TEXT
+        )
+      ''');
+    }
   }
 
   Future<void> _createOmrTables(Database db) async {
@@ -599,11 +680,27 @@ class DatabaseService {
   }
 
   Future _createDB(Database db, int version) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS license_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        device_id TEXT,
+        is_activated INTEGER NOT NULL DEFAULT 0,
+        is_beta INTEGER NOT NULL DEFAULT 0,
+        license_key TEXT,
+        email TEXT,
+        status TEXT,
+        plan_name TEXT,
+        max_devices INTEGER,
+        activated_at TEXT,
+        expires_at TEXT,
+        last_validated_at TEXT
+      )
+    ''');
     await db.execute(
       'CREATE TABLE school_years (id TEXT PRIMARY KEY, name TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 0)',
     );
     await db.execute(
-      'CREATE TABLE grading_frameworks (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, is_default INTEGER DEFAULT 0)',
+      'CREATE TABLE grading_frameworks (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, is_default INTEGER DEFAULT 0, custom_template_path TEXT)',
     );
     await db.insert('grading_frameworks', {
       'id': 'default_framework',

@@ -83,20 +83,20 @@ class _MainLayoutState extends State<MainLayout> {
                   ),
                   label: 'Classroom',
                 ),
-                BottomNavigationBarItem(
-                  icon: Padding(
-                    padding: EdgeInsets.only(bottom: 4.0),
-                    child: Icon(Icons.assessment_outlined),
-                  ),
-                  label: 'Assessment',
-                ),
-                BottomNavigationBarItem(
-                  icon: Padding(
-                    padding: EdgeInsets.only(bottom: 4.0),
-                    child: Icon(Icons.generating_tokens_outlined),
-                  ),
-                  label: 'AI',
-                ),
+                // BottomNavigationBarItem(
+                //   icon: Padding(
+                //     padding: EdgeInsets.only(bottom: 4.0),
+                //     child: Icon(Icons.assessment_outlined),
+                //   ),
+                //   label: 'Assessment',
+                // ),
+                // BottomNavigationBarItem(
+                //   icon: Padding(
+                //     padding: EdgeInsets.only(bottom: 4.0),
+                //     child: Icon(Icons.generating_tokens_outlined),
+                //   ),
+                //   label: 'AI',
+                // ),
               ],
             ),
           ),

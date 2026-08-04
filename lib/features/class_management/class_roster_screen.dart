@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 import 'models/section_model.dart';
+import 'models/standing_model.dart';
 import 'repositories/enrollment_repository.dart';
+import 'repositories/analytics_repository.dart';
 import 'enroll_students_screen.dart';
 import 'class_attendance_screen.dart';
 
@@ -17,6 +19,8 @@ class _AppTheme {
   static const warningLight = Color(0xFFFFFBEB);
   static const error = Color(0xFFEF4444);
   static const errorLight = Color(0xFFFEF2F2);
+  static const success = Color(0xFF16A34A);
+  static const successLight = Color(0xFFF0FDF4);
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -32,10 +36,14 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
     with SingleTickerProviderStateMixin, RestorationMixin<ClassRosterScreen> {
   final RestorableString _classRosterScreen = RestorableString('');
   final _enrollRepo = EnrollmentRepository();
+  final _analyticsRepo = AnalyticsRepository();
   final _localAuth = LocalAuthentication();
 
   List _students = [];
   bool _isLoading = true;
+
+  List<StudentStanding> _standings = [];
+  bool _isLoadingStandings = true;
 
   late final TabController _tabController;
 
@@ -50,8 +58,9 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _loadRoster();
+    _loadStandings();
   }
 
   @override
@@ -68,6 +77,17 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
       setState(() {
         _students = students;
         _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _loadStandings() async {
+    if (mounted) setState(() => _isLoadingStandings = true);
+    final standings = await _analyticsRepo.getClassStandings(widget.section.id);
+    if (mounted) {
+      setState(() {
+        _standings = standings;
+        _isLoadingStandings = false;
       });
     }
   }
@@ -171,6 +191,7 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
     await _enrollRepo.unenrollStudent(widget.section.id, student.id as int);
     if (mounted) {
       await _loadRoster();
+      _loadStandings();
       _showSnackBar(
         '${student.fullName} unenrolled from ${widget.section.name}.',
       );
@@ -211,6 +232,7 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
                     children: [
                       _buildRosterList(_boys, isMale: true),
                       _buildRosterList(_girls, isMale: false),
+                      _buildStandingsTab(),
                     ],
                   ),
                 ),
@@ -263,7 +285,10 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
               MaterialPageRoute(
                 builder: (_) => ClassAttendanceScreen(section: widget.section),
               ),
-            ).then((_) => _loadRoster());
+            ).then((_) {
+              _loadRoster();
+              _loadStandings();
+            });
           },
         ),
         const SizedBox(width: 8),
@@ -293,6 +318,7 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
             tabs: [
               Tab(text: 'Boys (${_boys.length})'),
               Tab(text: 'Girls (${_girls.length})'),
+              const Tab(text: 'Standings'),
             ],
           ),
         ),
@@ -465,7 +491,10 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
                 ),
               ),
             ).then((v) {
-              if (v == true) _loadRoster();
+              if (v == true) {
+                _loadRoster();
+                _loadStandings();
+              }
             });
           },
           style: ElevatedButton.styleFrom(
@@ -487,6 +516,318 @@ class _ClassRosterScreenState extends State<ClassRosterScreen>
         ),
       ),
     );
+  }
+
+  // ── Standings ──────────────────────────────────────────────────────────────
+
+  Widget _buildStandingsTab() {
+    if (_isLoadingStandings) {
+      return const Center(
+        child: CircularProgressIndicator(color: _AppTheme.primary),
+      );
+    }
+
+    if (_standings.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 40),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: _AppTheme.primaryLight,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.leaderboard_outlined,
+                  color: _AppTheme.primary,
+                  size: 32,
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'No standings yet',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: _AppTheme.textDark,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Standings appear once students are enrolled and have at '
+                'least one recorded grade.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: _AppTheme.textGrey,
+                  height: 1.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      color: _AppTheme.primary,
+      onRefresh: _loadStandings,
+      child: ListView.builder(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 40),
+        itemCount: _standings.length,
+        itemBuilder: (context, index) => _buildStandingCard(_standings[index]),
+      ),
+    );
+  }
+
+  Widget _buildStandingCard(StudentStanding standing) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _AppTheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildRankBadge(standing.rank),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      standing.fullName,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: _AppTheme.textDark,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    // Wrap instead of Row: a Row's children can't shrink
+                    // below their intrinsic width, so on a narrow card
+                    // (long name + attendance chip + at-risk chip all at
+                    // once) it would overflow horizontally by a few
+                    // pixels. Wrap lets the at-risk chip drop to its own
+                    // line instead of forcing everything onto one row.
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _buildAttendanceChip(standing),
+                        if (standing.isAtRisk) _buildAtRiskChip(standing),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              _buildGradeBadge(standing),
+            ],
+          ),
+          if (standing.categoryBreakdown.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const Divider(height: 1, color: Color(0xFFF1F5F9)),
+            const SizedBox(height: 12),
+            ...standing.categoryBreakdown.map(_buildCategoryRow),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRankBadge(int rank) {
+    Color bg = _AppTheme.primaryLight;
+    Color fg = _AppTheme.primary;
+    if (rank == 1) {
+      bg = const Color(0xFFFEF3C7);
+      fg = const Color(0xFFB45309);
+    } else if (rank == 2) {
+      bg = const Color(0xFFF1F5F9);
+      fg = const Color(0xFF475569);
+    } else if (rank == 3) {
+      bg = const Color(0xFFFFEDD5);
+      fg = const Color(0xFFC2410C);
+    }
+    return Container(
+      width: 28,
+      height: 28,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+      child: Text(
+        '$rank',
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: fg),
+      ),
+    );
+  }
+
+  Widget _buildGradeBadge(StudentStanding standing) {
+    if (!standing.hasAnyGrades) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: const Text(
+          '—',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+            color: _AppTheme.textGrey,
+          ),
+        ),
+      );
+    }
+
+    final color = _gradeColor(standing.overallGrade);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        '${standing.overallGrade.toStringAsFixed(1)}%',
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.bold,
+          color: color,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAttendanceChip(StudentStanding standing) {
+    if (standing.attendanceRate == null) {
+      return const Text(
+        'No attendance data',
+        style: TextStyle(fontSize: 11, color: _AppTheme.textGrey),
+      );
+    }
+    final color = _attendanceColor(standing.attendanceRate!);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.event_available_rounded, size: 12, color: color),
+        const SizedBox(width: 3),
+        Text(
+          '${standing.attendanceRate!.toStringAsFixed(0)}% present',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: color,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAtRiskChip(StudentStanding standing) {
+    final label = standing.isFailingGrade && standing.isLowAttendance
+        ? 'At risk'
+        : standing.isFailingGrade
+        ? 'Below passing'
+        : 'Attendance risk';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: _AppTheme.errorLight,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          color: _AppTheme.error,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCategoryRow(CategoryBreakdown cat) {
+    final pct = cat.earnedPercentage;
+    final color = pct != null ? _gradeColor(pct) : _AppTheme.textGrey;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 96,
+            child: Text(
+              '${cat.categoryName} (${cat.weightPercentage.toStringAsFixed(0)}%)',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: _AppTheme.textGrey,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: pct != null ? (pct / 100).clamp(0.0, 1.0) : 0,
+                minHeight: 6,
+                backgroundColor: const Color(0xFFF1F5F9),
+                valueColor: AlwaysStoppedAnimation(color),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 72,
+            child: Text(
+              pct != null
+                  ? '${pct.toStringAsFixed(0)}% (${cat.gradedItemCount}/${cat.totalItemCount})'
+                  : 'Not graded',
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: pct != null ? _AppTheme.textDark : _AppTheme.textGrey,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Color _gradeColor(double grade) {
+    if (grade >= 90) return _AppTheme.success;
+    if (grade >= 75) return _AppTheme.primary;
+    if (grade >= 70) return _AppTheme.warning;
+    return _AppTheme.error;
+  }
+
+  Color _attendanceColor(double rate) {
+    if (rate >= 90) return _AppTheme.success;
+    if (rate >= 85) return _AppTheme.warning;
+    return _AppTheme.error;
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────

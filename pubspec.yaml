@@ -1,8 +1,8 @@
 name: teacheros
-description: "A new Flutter project."
+description: "TeachOS is an all-in-one classroom management and teacher productivity app for lesson planning, attendance, analytics, quizzes, and student records."
 
 publish_to: 'none'
-version: 1.3.2
+version: 2.0.0-beta1+2
 
 environment:
   sdk: ^3.11.1

@@ -10,11 +10,17 @@ class GradingFramework {
   String? description;
   bool isDefault;
 
+  /// Absolute path to a teacher-supplied Excel Class Record template on
+  /// disk. Null means "use the bundled default template"
+  /// (assets/templates/E-Class_Record_Template.xlsx).
+  String? customTemplatePath;
+
   GradingFramework({
     required this.id,
     required this.name,
     this.description,
     this.isDefault = false,
+    this.customTemplatePath,
   });
 
   factory GradingFramework.fromMap(Map<String, dynamic> m) => GradingFramework(
@@ -22,6 +28,7 @@ class GradingFramework {
     name: m['name'] as String,
     description: m['description'] as String?,
     isDefault: (m['is_default'] as int? ?? 0) == 1,
+    customTemplatePath: m['custom_template_path'] as String?,
   );
 
   Map<String, dynamic> toMap() => {
@@ -29,6 +36,7 @@ class GradingFramework {
     'name': name,
     'description': description,
     'is_default': isDefault ? 1 : 0,
+    'custom_template_path': customTemplatePath,
   };
 }
 
@@ -231,6 +239,24 @@ class FrameworkRepository {
       'is_default': 0,
     });
     return id;
+  }
+
+  /// Points [frameworkId] at a teacher-supplied Excel Class Record
+  /// template on disk (from [templatePath]), or clears it back to the
+  /// bundled default template when [templatePath] is null. Every class
+  /// gradebook export that resolves to this framework will use whichever
+  /// template is set here.
+  Future<void> setFrameworkTemplatePath(
+    String frameworkId,
+    String? templatePath,
+  ) async {
+    final db = await DatabaseService.instance.database;
+    await db.update(
+      'grading_frameworks',
+      {'custom_template_path': templatePath},
+      where: 'id = ?',
+      whereArgs: [frameworkId],
+    );
   }
 
   /// Deletes a framework and — via cascading foreign keys — everything

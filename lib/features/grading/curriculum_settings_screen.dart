@@ -1,3 +1,7 @@
+import 'dart:io';
+import 'package:excel/excel.dart' show Excel;
+import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import '../../features/grading/framework_config_screen.dart';
 import '../../features/grading/repository/framework_repository.dart';
@@ -285,6 +289,204 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('"${framework.name}" deleted.'),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      );
+    }
+  }
+
+  // ─── Attach / Replace Grading Template ──────────────────────────────────────
+  Future<void> _attachTemplate(
+    BuildContext context,
+    GradingFramework framework,
+  ) async {
+    final scaffoldMessenger = ScaffoldMessenger.of(context);
+
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['xlsx'],
+      withData: true,
+    );
+    if (result == null || result.files.isEmpty) return;
+
+    final picked = result.files.single;
+    final bytes = picked.bytes;
+    if (bytes == null) {
+      scaffoldMessenger.showSnackBar(
+        const SnackBar(content: Text('Could not read the selected file.')),
+      );
+      return;
+    }
+
+    // Sanity-check the workbook before saving it: a Class Record export
+    // needs an INPUT sheet and at least a TERM1 sheet to write into.
+    List<String> availableSheets = [];
+    try {
+      final doc = Excel.decodeBytes(bytes);
+      availableSheets = doc.tables.keys.toList();
+    } catch (e) {
+      if (!context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          title: const Text("Couldn't read that file"),
+          content: Text(
+            "This doesn't look like a valid .xlsx workbook: $e",
+            style: const TextStyle(fontSize: 14, height: 1.4),
+          ),
+          actions: [
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _Brand.primary,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Got it'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    if (!availableSheets.contains('INPUT') ||
+        !availableSheets.contains('TERM1')) {
+      if (!context.mounted) return;
+      final proceedAnyway = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          title: const Text('Missing required sheets'),
+          content: Text(
+            'A Class Record template needs sheets named exactly "INPUT" and '
+            '"TERM1" (plus optional "TERM2"/"TERM3"). This file has: '
+            '${availableSheets.isEmpty ? '(none found)' : availableSheets.join(', ')}.\n\n'
+            "If you attach it anyway, exports using this framework will fail "
+            "until the sheet names are fixed.",
+            style: const TextStyle(fontSize: 14, height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(
+                'Cancel',
+                style: TextStyle(color: Colors.grey.shade700),
+              ),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _Brand.error,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Attach Anyway'),
+            ),
+          ],
+        ),
+      );
+      if (proceedAnyway != true) return;
+    }
+
+    // Save into app storage under a stable, per-framework filename so
+    // re-attaching simply overwrites the previous file.
+    final docsDir = await getApplicationDocumentsDirectory();
+    final templatesDir = Directory('${docsDir.path}/grading_templates');
+    if (!await templatesDir.exists()) {
+      await templatesDir.create(recursive: true);
+    }
+    final savedPath = '${templatesDir.path}/template_${framework.id}.xlsx';
+    await File(savedPath).writeAsBytes(bytes, flush: true);
+
+    await _repo.setFrameworkTemplatePath(framework.id, savedPath);
+    await _loadFrameworks();
+
+    if (mounted) {
+      scaffoldMessenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '"${picked.name}" attached to "${framework.name}". Classes on '
+            'this framework will now export using it.',
+          ),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _removeTemplate(
+    BuildContext context,
+    GradingFramework framework,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Remove custom template?'),
+        content: Text(
+          '"${framework.name}" will go back to using the default Class '
+          'Record template for exports.',
+          style: const TextStyle(fontSize: 14, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(
+              'Cancel',
+              style: TextStyle(color: Colors.grey.shade700),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _Brand.error,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    final oldPath = framework.customTemplatePath;
+    await _repo.setFrameworkTemplatePath(framework.id, null);
+    if (oldPath != null) {
+      final oldFile = File(oldPath);
+      if (await oldFile.exists()) {
+        await oldFile.delete();
+      }
+    }
+    await _loadFrameworks();
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '"${framework.name}" reverted to the default template.',
+          ),
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -722,6 +924,39 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
               );
             },
           ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Icon(
+                framework.customTemplatePath != null
+                    ? Icons.description_rounded
+                    : Icons.description_outlined,
+                size: 13,
+                color: framework.customTemplatePath != null
+                    ? _Brand.primaryMid
+                    : Colors.grey.shade400,
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  framework.customTemplatePath != null
+                      ? 'Custom Excel template: ${framework.customTemplatePath!.split('/').last}'
+                      : 'Using default Excel Class Record template',
+                  style: TextStyle(
+                    color: framework.customTemplatePath != null
+                        ? _Brand.primaryMid
+                        : Colors.grey.shade400,
+                    fontSize: 11.5,
+                    fontStyle: framework.customTemplatePath != null
+                        ? FontStyle.normal
+                        : FontStyle.italic,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 16),
           Wrap(
             spacing: 8,
@@ -771,6 +1006,41 @@ class _CurriculumSettingsScreenState extends State<CurriculumSettingsScreen> {
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
               ),
+              TextButton.icon(
+                onPressed: () => _attachTemplate(context, framework),
+                icon: const Icon(
+                  Icons.upload_file_rounded,
+                  size: 16,
+                  color: _Brand.primaryMid,
+                ),
+                label: Text(
+                  framework.customTemplatePath != null
+                      ? 'Replace Template'
+                      : 'Attach Template',
+                  style: const TextStyle(color: _Brand.primaryMid),
+                ),
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+              if (framework.customTemplatePath != null)
+                TextButton.icon(
+                  onPressed: () => _removeTemplate(context, framework),
+                  icon: const Icon(
+                    Icons.remove_circle_outline_rounded,
+                    size: 16,
+                    color: _Brand.error,
+                  ),
+                  label: const Text(
+                    'Remove Template',
+                    style: TextStyle(color: _Brand.error),
+                  ),
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
               if (framework.isDefault)
                 Tooltip(
                   message:

@@ -4,7 +4,9 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:uuid/uuid.dart';
+import '../../core/database/database_service.dart';
 
 class LicenseService extends ChangeNotifier {
   LicenseService._internal();
@@ -14,14 +16,30 @@ class LicenseService extends ChangeNotifier {
   static const _activateEndpoint = '$_baseUrl/licenses/activate';
   static const _validateEndpoint = '$_baseUrl/licenses/validate';
 
-  static const _prefsStateKey = 'license_state_v1';
-  static const _prefsDeviceIdKey = 'license_device_id';
+  // Legacy SharedPreferences keys -- only read once, to migrate anyone
+  // who already had a license state stored before this moved to the
+  // database. Nothing writes to these anymore.
+  static const _legacyPrefsStateKey = 'license_state_v1';
+  static const _legacyPrefsDeviceIdKey = 'license_device_id';
+
+  // BETA: every fresh install (nothing in the license_state table yet)
+  // is auto-granted this much time, fully unlocked, no key/email needed.
+  // To turn this off once the beta period ends, delete the
+  // _grantBetaLicense() call in load() below (and this constant/method)
+  // so new installs fall through to the normal "not activated" state.
+  static const Duration _betaLicenseDuration = Duration(days: 90);
 
   bool _isActivated = false;
   bool get isActivated => _isActivated;
 
   bool _isLoaded = false;
   bool get isLoaded => _isLoaded;
+
+  // True for a locally-granted beta trial rather than a real
+  // server-issued license. Nothing to revalidate or offline-lock against,
+  // since there's no backend record of it -- it's purely time-limited.
+  bool _isBeta = false;
+  bool get isBeta => _isBeta;
 
   String? _licenseKey;
   String? _email;
@@ -39,6 +57,15 @@ class LicenseService extends ChangeNotifier {
   String? get planName => _planName;
   DateTime? get expiresAt => _expiresAt;
 
+  /// Days left on a beta trial, or null if there's no active beta license
+  /// (either never granted, already expired, or upgraded to a real key).
+  /// Handy for a small "Beta · N days left" indicator in the UI.
+  int? get betaDaysRemaining {
+    if (!_isBeta || !_isActivated || _expiresAt == null) return null;
+    final remaining = _expiresAt!.difference(DateTime.now()).inDays;
+    return remaining < 0 ? 0 : remaining;
+  }
+
   static const Set<String> _gatedFeatures = {
     'calendar',
     'gradebook',
@@ -46,9 +73,11 @@ class LicenseService extends ChangeNotifier {
     'assessment',
   };
 
-  /// NEW: Check if the user has been offline for 15+ days
+  /// Check if the user has been offline for 15+ days. Never true for a
+  /// beta license -- there's no server backing it to go stale against, so
+  /// gating purely on the 3-month [_expiresAt] is the whole story for beta.
   bool get isOfflineLocked {
-    if (!_isActivated || _lastValidatedAt == null) return false;
+    if (!_isActivated || _isBeta || _lastValidatedAt == null) return false;
     final daysOffline = DateTime.now().difference(_lastValidatedAt!).inDays;
     return daysOffline >= 15;
   }
@@ -59,52 +88,114 @@ class LicenseService extends ChangeNotifier {
       return;
     }
 
-    final prefs = await SharedPreferences.getInstance();
+    final db = await DatabaseService.instance.database;
+    final rows = await db.query(
+      'license_state',
+      where: 'id = ?',
+      whereArgs: [1],
+      limit: 1,
+    );
 
-    _deviceId = prefs.getString(_prefsDeviceIdKey);
-    if (_deviceId == null) {
-      _deviceId = const Uuid().v4();
-      await prefs.setString(_prefsDeviceIdKey, _deviceId!);
-    }
-
-    final raw = prefs.getString(_prefsStateKey);
-    if (raw != null) {
-      try {
-        final map = jsonDecode(raw) as Map<String, dynamic>;
-        _licenseKey = map['licenseKey'] as String?;
-        _email = map['email'] as String?;
-        _status = map['status'] as String?;
-        _planName = map['planName'] as String?;
-        _maxDevices = map['maxDevices'] as int?;
-        _activatedAt = _parseDate(map['activatedAt']);
-        _expiresAt = _parseDate(map['expiresAt']);
-        _lastValidatedAt = _parseDate(map['lastValidatedAt']);
-        _isActivated = map['isActivated'] as bool? ?? false;
-      } catch (e) {
-        debugPrint('LicenseService: failed to parse cached state: $e');
+    if (rows.isEmpty) {
+      // Nothing in the database yet. Before treating this as a fresh
+      // install, check whether there's a pre-migration state sitting in
+      // SharedPreferences from an earlier version of the app -- don't
+      // want to hand out a fresh beta grant on top of a real activation.
+      final migrated = await _migrateLegacyPrefsStateIfPresent();
+      if (!migrated) {
+        _deviceId = const Uuid().v4();
+        await _grantBetaLicense();
       }
+    } else {
+      final row = rows.first;
+      _deviceId = row['device_id'] as String? ?? const Uuid().v4();
+      _licenseKey = row['license_key'] as String?;
+      _email = row['email'] as String?;
+      _status = row['status'] as String?;
+      _planName = row['plan_name'] as String?;
+      _maxDevices = row['max_devices'] as int?;
+      _activatedAt = _parseDate(row['activated_at']);
+      _expiresAt = _parseDate(row['expires_at']);
+      _lastValidatedAt = _parseDate(row['last_validated_at']);
+      _isActivated = (row['is_activated'] as int? ?? 0) == 1;
+      _isBeta = (row['is_beta'] as int? ?? 0) == 1;
     }
 
     if (_isActivated &&
         _expiresAt != null &&
         _expiresAt!.isBefore(DateTime.now())) {
       _isActivated = false;
-      _status = 'EXPIRED';
+      _status = _isBeta ? 'BETA_EXPIRED' : 'EXPIRED';
       await _persist();
     }
 
     _isLoaded = true;
     notifyListeners();
 
-    // Automatically check on app load, then schedule the 7 AM timer
-    unawaited(revalidate());
+    // Automatically check on app load, then schedule the 7 AM timer. A
+    // beta grant has no server record, so there's nothing to revalidate.
+    if (!_isBeta) {
+      unawaited(revalidate());
+    }
     _setupDailyValidationTimer();
   }
 
-  /// NEW: Schedules a background validation exactly at the next 7:00 AM
+  /// One-time migration for installs that already had a license saved
+  /// under the old SharedPreferences-based storage. Returns true if a
+  /// state was found and carried over (in which case the DB row is now
+  /// populated and the old prefs entries are cleared), false if there
+  /// was nothing to migrate.
+  Future<bool> _migrateLegacyPrefsStateIfPresent() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_legacyPrefsStateKey);
+    if (raw == null) return false;
+
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      _deviceId = prefs.getString(_legacyPrefsDeviceIdKey) ?? const Uuid().v4();
+      _licenseKey = map['licenseKey'] as String?;
+      _email = map['email'] as String?;
+      _status = map['status'] as String?;
+      _planName = map['planName'] as String?;
+      _maxDevices = map['maxDevices'] as int?;
+      _activatedAt = _parseDate(map['activatedAt']);
+      _expiresAt = _parseDate(map['expiresAt']);
+      _lastValidatedAt = _parseDate(map['lastValidatedAt']);
+      _isActivated = map['isActivated'] as bool? ?? false;
+      _isBeta = map['isBeta'] as bool? ?? false;
+
+      await _persist();
+      await prefs.remove(_legacyPrefsStateKey);
+      await prefs.remove(_legacyPrefsDeviceIdKey);
+      debugPrint(
+        'LicenseService: migrated legacy SharedPreferences state into the database.',
+      );
+      return true;
+    } catch (e) {
+      debugPrint('LicenseService: failed to migrate legacy state: $e');
+      return false;
+    }
+  }
+
+  /// BETA: grants a 3-month, fully-unlocked license stored in the
+  /// database, no server call involved. See the comment on
+  /// [_betaLicenseDuration] for how to retire this once the beta period
+  /// is over.
+  Future<void> _grantBetaLicense() async {
+    _isBeta = true;
+    _isActivated = true;
+    _status = 'BETA';
+    _planName = 'Beta Access';
+    _activatedAt = DateTime.now();
+    _expiresAt = DateTime.now().add(_betaLicenseDuration);
+    await _persist();
+    debugPrint('LicenseService: granted beta license, expires $_expiresAt');
+  }
+
+  /// Schedules a background validation exactly at the next 7:00 AM
   void _setupDailyValidationTimer() {
     _dailyValidationTimer?.cancel();
-    if (!_isActivated) return;
+    if (!_isActivated || _isBeta) return;
 
     final now = DateTime.now();
     var next7AM = DateTime(now.year, now.month, now.day, 7, 0, 0);
@@ -138,9 +229,7 @@ class LicenseService extends ChangeNotifier {
     if (trimmedKey.isEmpty) return 'Enter a license key.';
     if (!_isValidEmail(trimmedEmail)) return 'Enter a valid email address.';
 
-    final prefs = await SharedPreferences.getInstance();
-    _deviceId ??= prefs.getString(_prefsDeviceIdKey) ?? const Uuid().v4();
-    await prefs.setString(_prefsDeviceIdKey, _deviceId!);
+    _deviceId ??= const Uuid().v4();
 
     try {
       final response = await http
@@ -159,6 +248,8 @@ class LicenseService extends ChangeNotifier {
       final body = _tryDecodeJson(response.body);
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
+        // A real key takes over from here -- this is no longer a beta grant.
+        _isBeta = false;
         _licenseKey = trimmedKey;
         _email = trimmedEmail;
         _status = body?['status'] as String? ?? 'ACTIVATED';
@@ -187,6 +278,8 @@ class LicenseService extends ChangeNotifier {
   /// UPDATED: Now returns a boolean indicating if a successful network
   /// connection was made (true) or if it failed/timed out (false).
   Future<bool> revalidate() async {
+    // Nothing to check against a server for a purely local beta grant.
+    if (_isBeta) return true;
     if (_licenseKey == null || _email == null || _deviceId == null)
       return false;
 
@@ -240,6 +333,7 @@ class LicenseService extends ChangeNotifier {
 
   Future<void> deactivate() async {
     _isActivated = false;
+    _isBeta = false;
     _status = null;
     _dailyValidationTimer?.cancel();
     await _persist();
@@ -247,21 +341,21 @@ class LicenseService extends ChangeNotifier {
   }
 
   Future<void> _persist() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _prefsStateKey,
-      jsonEncode({
-        'isActivated': _isActivated,
-        'licenseKey': _licenseKey,
-        'email': _email,
-        'status': _status,
-        'planName': _planName,
-        'maxDevices': _maxDevices,
-        'activatedAt': _activatedAt?.toIso8601String(),
-        'expiresAt': _expiresAt?.toIso8601String(),
-        'lastValidatedAt': _lastValidatedAt?.toIso8601String(),
-      }),
-    );
+    final db = await DatabaseService.instance.database;
+    await db.insert('license_state', {
+      'id': 1,
+      'device_id': _deviceId,
+      'is_activated': _isActivated ? 1 : 0,
+      'is_beta': _isBeta ? 1 : 0,
+      'license_key': _licenseKey,
+      'email': _email,
+      'status': _status,
+      'plan_name': _planName,
+      'max_devices': _maxDevices,
+      'activated_at': _activatedAt?.toIso8601String(),
+      'expires_at': _expiresAt?.toIso8601String(),
+      'last_validated_at': _lastValidatedAt?.toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   DateTime? _parseDate(dynamic value) {

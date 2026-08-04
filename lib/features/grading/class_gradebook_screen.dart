@@ -33,6 +33,10 @@ class _ClassGradebookScreenState extends State<ClassGradebookScreen> {
   List<CategoryWithSubcategories> _categories = [];
   bool _isLoading = true;
 
+  // Not persisted -- just avoids re-typing the subject on every export
+  // within the same visit to this screen.
+  String? _lastSubjectName;
+
   @override
   void initState() {
     super.initState();
@@ -333,7 +337,79 @@ class _ClassGradebookScreenState extends State<ClassGradebookScreen> {
     );
   }
 
+  // ── Subject Prompt ─────────────────────────────────────────────────────────
+  // Sections don't carry a subject (see Section model) and, in practice,
+  // a section here maps to one subject per export -- so we just ask at
+  // export time instead of modeling it in the data layer.
+  Future<String?> _promptForSubjectName(BuildContext context) async {
+    final controller = TextEditingController(text: _lastSubjectName ?? '');
+    final formKey = GlobalKey<FormState>();
+
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Subject',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            controller: controller,
+            autofocus: true,
+            textCapitalization: TextCapitalization.words,
+            decoration: InputDecoration(
+              labelText: 'Subject taught in this class',
+              hintText: 'e.g. Mathematics',
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            validator: (v) =>
+                (v == null || v.trim().isEmpty) ? 'Required' : null,
+            onFieldSubmitted: (_) {
+              if (formKey.currentState!.validate()) {
+                Navigator.pop(ctx, controller.text.trim());
+              }
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(
+              'Cancel',
+              style: TextStyle(color: Colors.grey.shade700),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _Brand.tealMid,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onPressed: () {
+              if (formKey.currentState!.validate()) {
+                Navigator.pop(ctx, controller.text.trim());
+              }
+            },
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _exportGrades(BuildContext context) async {
+    final subjectName = await _promptForSubjectName(context);
+    if (subjectName == null) return; // teacher cancelled
+    _lastSubjectName = subjectName;
+
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('Generating E-Class Record... Please wait.'),
@@ -345,10 +421,9 @@ class _ClassGradebookScreenState extends State<ClassGradebookScreen> {
       // 1. METADATA
       // ==========================================================
       final sectionName = widget.section.name;
-      const subjectName = 'Subject'; // TODO: Section has no subject field yet
       final gradeLevel = widget.section.gradeLevel.toString();
       final schoolYear = widget.section.schoolYearId;
-      const teacherName = 'Teacher Name'; // TODO: replace with real value
+      final teacherName = widget.section.adviserName ?? 'Teacher Name';
 
       // ==========================================================
       // 2. STUDENTS
@@ -375,10 +450,24 @@ class _ClassGradebookScreenState extends State<ClassGradebookScreen> {
         return {'id': c.category.id, 'name': c.category.name};
       }).toList();
 
+      // ==========================================================
+      // 6. TEMPLATE — resolve whichever Excel template this class's
+      // grading framework has attached (Curriculum Settings ->
+      // Attach Template). Null falls back to the bundled default
+      // inside ExcelExportService, so classes that never attached a
+      // custom template export exactly as before.
+      // ==========================================================
+      final frameworkId =
+          _frameworkId ??
+          await _frameworkRepo.getFrameworkIdForSection(widget.section.id) ??
+          'default_framework';
+      final framework = await _frameworkRepo.getFrameworkById(frameworkId);
+      final customTemplatePath = framework?.customTemplatePath;
+
       if (!context.mounted) return;
 
       // ==========================================================
-      // 6. EXPORT
+      // 7. EXPORT
       // ==========================================================
       final String? exportedFile =
           await ExcelExportService.exportTermGradesWithTemplate(
@@ -393,6 +482,7 @@ class _ClassGradebookScreenState extends State<ClassGradebookScreen> {
                 mappedCategories, // Passed cleanly to the new service
             allGradeItems: allTasks, // Passed cleanly to the new service
             studentScores: studentScores,
+            customTemplatePath: customTemplatePath,
           );
 
       if (!context.mounted) return;
